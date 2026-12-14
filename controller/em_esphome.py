@@ -89,6 +89,7 @@ import em_recordings
 import em_runbarrier
 import em_earlytts
 import em_reply_sink
+import em_speaker_care
 import em_scenes
 import em_wire
 import em_speechgate
@@ -350,6 +351,11 @@ class EchoMuseSatellite(SatelliteServerProtocol):
         # replyTarget (per turn) and the reply text for its event: em_reply_sink.
         self._reply_target, self._reply_text = "", ""
         self._reply_calls       = em_reply_sink.CallTracker()
+        # What a redirected reply did to its speaker (kept across the turns of
+        # one conversation) and the HA state answers it waits on.
+        self._speaker = em_speaker_care.SpeakerCare(
+            self._send_one, self._reply_calls, lambda: self._log_name)
+        self._reply_volume = 0
         self._conversation_id:  str = ""
         self._trace:            "em_turn_record.TurnTrace | None" = None
         # Set on VOICE_ASSISTANT_INTENT_END — the reliable "STT + intent
@@ -780,6 +786,12 @@ class EchoMuseSatellite(SatelliteServerProtocol):
                                 f"on both the Echo and the speaker")
                 else:
                     log.debug(f"[{self._log_name}] ActionResponse for unknown call {msg.call_id}")
+            yield _HANDLED
+            return
+
+        if isinstance(msg, api_pb2.HomeAssistantStateResponse):
+            # HA's answer to a one-shot state request (em_reply_sink.state_request).
+            self._speaker.on_state(msg.entity_id, msg.attribute, msg.state)
             yield _HANDLED
             return
 
@@ -1319,6 +1331,8 @@ class EchoMuseSatellite(SatelliteServerProtocol):
         sent_at = loop.time()
         cancelled = lambda: self._turn_cancelled or device.cancel_event.is_set()
         if target != em_reply_sink.EVENT:
+            await self._speaker.prepare(
+                target, follow_up=self._continue_conversation, volume_pct=self._reply_volume)
             call_id, fut = self._reply_calls.new_call()
             self._send_one(em_reply_sink.action_request(target, url, call_id))
             try:
@@ -1442,6 +1456,7 @@ class EchoMuseSatellite(SatelliteServerProtocol):
         self._tts_abort.clear()
         self._stream_reply          = bool(getattr(device, "stream_reply", False))
         self._reply_target          = em_reply_sink.target_for(device) or ""
+        self._reply_volume          = int(getattr(device, "reply_volume", 0) or 0)
         device.turn_reply_target    = self._reply_target
         self._reply_text            = ""
         self._intent_ended          = False
@@ -2838,14 +2853,18 @@ async def trigger_voice_turn(
         if trigger_label.startswith("wakeword") else ""
     )
 
-    await satellite.run_esphome_voice_turn(
-        device=device,
-        preroll_discard=preroll_discard,
-        on_thinking=on_thinking,
-        post_turn_play=post_turn_play,
-        trace=trace,
-        wake_word_phrase=wake_word_phrase,
-    )
+    try:
+        await satellite.run_esphome_voice_turn(
+            device=device,
+            preroll_discard=preroll_discard,
+            on_thinking=on_thinking,
+            post_turn_play=post_turn_play,
+            trace=trace,
+            wake_word_phrase=wake_word_phrase,
+        )
+    finally:
+        if not satellite._continue_conversation:
+            satellite._speaker.end_conversation()
 
     return satellite._continue_conversation
 

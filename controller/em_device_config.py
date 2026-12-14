@@ -70,6 +70,8 @@ async def apply_live_config(device_id: str, live, effective: dict) -> None:
         if effective["replyTarget"] != live.reply_target:
             live.reply_redirect_failed = ""
         live.reply_target = effective["replyTarget"]
+    if "replyVolume" in effective:
+        live.reply_volume = int(effective["replyVolume"] or 0)
     if "bargeInEnabled" in effective:
         live.barge_in_enabled = bool(effective["bargeInEnabled"])
     if "bargeInThreshold" in effective:

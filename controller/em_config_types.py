@@ -86,6 +86,7 @@ KINDS: dict[str, str] = {
     "wakeArbitrationMs": INT,
     "streamReply": BOOL,
     "replyTarget": STR,
+    "replyVolume": INT,
     "owwSpeexNs": BOOL,
     "nsAsr": BOOL,
     "saveUtterances": BOOL,

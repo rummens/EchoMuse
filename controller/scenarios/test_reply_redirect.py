@@ -15,9 +15,9 @@ from test_voice_turn import room, _reply, SPEECH
 TARGET = "media_player.lounge_sonos"
 
 
-def _set_target(ctl, value):
+def _set_target(ctl, value, volume=0):
     ctl.execute("UPDATE system_config SET value = ? WHERE key = 'global_device_config'",
-                json.dumps({"replyTarget": value}))
+                json.dumps({"replyTarget": value, "replyVolume": volume}))
 
 
 def _ack(ha, call_id=1, success=True):
@@ -149,4 +149,98 @@ def test_event_mode_sends_no_audio_action_and_the_echo_stays_silent(scenario):
             assert [c.service for c in calls] == ["esphome.echomuse_reply"]
             assert dict(calls[0].data)["target"] == "event"
             assert echo.voice_eos == 0
+    scenario(body)
+
+
+def _follow_up_room(ha, calls, state, volume="0.2"):
+    """HA as it answers a follow-up reply: reports the speaker's state, and
+    acknowledges the pause and the announce in the order the controller sends them."""
+    n = [0]
+
+    def on_call(c):
+        calls.append(c)
+        if c.service in ("media_player.media_pause", "media_player.play_media",
+                         "media_player.volume_set"):
+            n[0] += 1
+            _ack(ha, call_id=n[0])
+
+    ha.client.subscribe_service_calls(on_call)
+    ha.client.subscribe_home_assistant_states(
+        lambda e, a: None,
+        lambda e, a: ha.client.send_home_assistant_state(
+            e, a, volume if a == "volume_level" else state))
+
+
+def _asks_back(url):
+    async def pipeline(h):
+        h.event("RUN_START"); h.event("STT_START")
+        await wait_for(lambda: len(h.audio) > 0, 5, "mic audio to reach HA")
+        h.event("STT_VAD_START"); await __import__("asyncio").sleep(0.6); h.event("STT_VAD_END")
+        h.event("STT_END", {"text": "help me"}); h.event("INTENT_START")
+        h.event("INTENT_END", {"conversation_id": "c1", "continue_conversation": "1"})
+        h.event("TTS_START", {"text": "With what?"}); h.event("TTS_END", {"url": url})
+        h.event("RUN_END")
+    return pipeline
+
+
+def _asks_back_once(url):
+    """The first turn asks a question back; the follow-up turn gets silence."""
+    turns = [0]
+
+    async def pipeline(h):
+        turns[0] += 1
+        if turns[0] == 1:
+            await _asks_back(url)(h)
+    return pipeline
+
+
+def test_music_is_paused_for_a_follow_up_and_resumed_after(scenario):
+    async def body(ctl):
+        _set_target(ctl, TARGET)
+        async with room(ctl) as (echo, ha, tts):
+            calls = []
+            _follow_up_room(ha, calls, "playing")
+            _, url = _reply(tts)
+            ha.pipeline = _asks_back_once(url)
+            await echo.wake(SPEECH)
+            await wait_for(lambda: [c.service for c in calls if not c.is_event][-1:] ==
+                           ["media_player.media_play"], 40, "the speaker to be resumed")
+            order = [c.service for c in calls if not c.is_event]
+            assert order == ["media_player.media_pause", "media_player.play_media",
+                             "media_player.media_play"], order
+            assert dict(next(c for c in calls if c.service.endswith("media_pause")).data)["entity_id"] == TARGET
+    scenario(body)
+
+
+def test_a_speaker_that_is_not_playing_is_left_alone(scenario):
+    async def body(ctl):
+        _set_target(ctl, TARGET)
+        async with room(ctl) as (echo, ha, tts):
+            calls = []
+            _follow_up_room(ha, calls, "idle")
+            _, url = _reply(tts)
+            ha.pipeline = _asks_back_once(url)
+            await echo.wake(SPEECH)
+            await wait_for(lambda: ctl.turns(echo.device_id), 20, "the turn row")
+            await wait_for(lambda: any(c.service == "media_player.play_media" for c in calls), 10, "the reply")
+            import asyncio; await asyncio.sleep(8)    # the follow-up window closes
+            assert [c.service for c in calls if not c.is_event] == ["media_player.play_media"]
+    scenario(body)
+
+
+def test_the_speaker_volume_is_set_for_the_reply_and_put_back(scenario):
+    async def body(ctl):
+        _set_target(ctl, TARGET, volume=40)
+        async with room(ctl) as (echo, ha, tts):
+            calls = []
+            _follow_up_room(ha, calls, "idle", volume="0.2")
+            _, url = _reply(tts)
+            ha.pipeline = lambda h: h.answer("what time is it", "It is noon.", url)
+            await echo.wake(SPEECH)
+            await wait_for(lambda: [c.service for c in calls if not c.is_event].count(
+                "media_player.volume_set") == 2, 30, "the volume to be put back")
+            sets = [c for c in calls if c.service == "media_player.volume_set"]
+            assert [dict(c.data)["volume_level"] for c in sets] == ["0.400", "0.200"]
+            order = [c.service for c in calls if not c.is_event]
+            assert order.index("media_player.play_media") > order.index("media_player.volume_set")
     scenario(body)

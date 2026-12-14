@@ -155,10 +155,16 @@ internal URL or a certificate from a public authority.
 Barge-in does not work for a reply that plays elsewhere, because the Dot's echo
 cancelling only removes its own speaker's sound.
 
-Music playing on that speaker pauses for the reply and resumes afterwards, and
-it can already be playing again when the Dot listens for a follow-up question.
-Home Assistant does that, and EchoMuse does not pause the speaker while the Dot
-listens, so a follow-up near loud music may be missed.
+When the reply asks a question and the speaker is playing music, EchoMuse
+pauses the music before the reply, so the Dot can hear your answer, and starts it
+again when the conversation ends. Only a speaker that Home Assistant reports as
+playing is paused, and one that is not playing is never started. If the speaker is
+in a group, the whole group pauses and resumes.
+
+**Speaker volume for replies** sets the speaker to that volume (1 to 100) while
+it speaks and puts it back about a second after the last reply. 0, the default,
+leaves its volume alone. Without a question in the reply, the music a Sonos
+resumes after the reply plays at the reply volume for that second.
 
 To choose the speaker yourself, enter `event` instead. The controller then
 sends no audio and only fires the `esphome.echomuse_reply` event, which also

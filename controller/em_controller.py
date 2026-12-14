@@ -515,6 +515,7 @@ async def handle_control(ws: WebSocketServerProtocol, secure: bool = False):
         device.wake_clip_min_score = float(config.get("wakeClipMinScore", 0.20))
         device.stream_reply = bool(config.get("streamReply", False))
         device.reply_target = config.get("replyTarget", "")
+        device.reply_volume = int(config.get("replyVolume", 0) or 0)
         device.barge_in_enabled = bool(config.get("bargeInEnabled", False))
         device.barge_threshold  = float(config.get("bargeInThreshold", 0.6))
         device.button_single_tap_event = bool(

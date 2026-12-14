@@ -26,7 +26,7 @@ SECTIONS: dict[str, dict] = {
         "keys": ["eqBands", "eqLoudness", "duckDb", "responseLevel",
                  "limiterEnabled", "limiterThreshold", "limiterRelease",
                  "bassGuardEnabled", "bassGuardDb", "streamReply",
-                 "volumeButtonSound", "replyTarget"],
+                 "volumeButtonSound", "replyTarget", "replyVolume"],
     },
     "wakeword": {
         "label": "Wake word",

@@ -37,6 +37,15 @@ REDIRECT_ACK_TIMEOUT_S = 2.0
 # the plan against the Echo playing the same reply; replace with the figure.
 REDIRECT_START_OFFSET_S = 1.2
 
+# How long to wait for HA to report the speaker's state; how long a speaker we
+# paused or turned up may stay that way if the conversation never ends cleanly
+# (the Echo drops off, the controller restarts mid-turn); and how long after a
+# conversation the speaker's volume is put back, so the end of the last reply,
+# which the turn's estimate can overshoot, is not played at the old level.
+STATE_WAIT_S = 1.0
+HOLD_MAX_S = 90.0
+RESTORE_GRACE_S = 1.0
+
 EVENT = "event"
 EVENT_NAME = "esphome.echomuse_reply"
 
@@ -87,6 +96,36 @@ def action_request(entity_id: str, url: str, call_id: int):
         ],
         call_id=call_id,
     )
+
+
+def media_request(service: str, entity_id: str, call_id: int = 0):
+    """`media_player.media_pause` / `media_play` on `entity_id`. `call_id` 0 asks
+    for no response; 1 or more asks for the ack (`CallTracker`)."""
+    from esphome.vendor import api_pb2
+    return api_pb2.HomeassistantActionRequest(
+        service=f"media_player.{service}",
+        data=[api_pb2.HomeassistantServiceMap(key="entity_id", value=entity_id)],
+        call_id=call_id,
+    )
+
+
+def volume_request(entity_id: str, level: float, call_id: int = 0):
+    """`media_player.volume_set` (0.0 to 1.0; HA coerces the string)."""
+    from esphome.vendor import api_pb2
+    return api_pb2.HomeassistantActionRequest(
+        service="media_player.volume_set",
+        data=[api_pb2.HomeassistantServiceMap(key="entity_id", value=entity_id),
+              api_pb2.HomeassistantServiceMap(key="volume_level", value=f"{level:.3f}")],
+        call_id=call_id,
+    )
+
+
+def state_request(entity_id: str, attribute: str = ""):
+    """Ask HA once for an entity's state (or one attribute of it); it answers
+    with HomeAssistantStateResponse."""
+    from esphome.vendor import api_pb2
+    return api_pb2.SubscribeHomeAssistantStateResponse(
+        entity_id=entity_id, attribute=attribute, once=True)
 
 
 def event_request(device_label: str, url: str, text: str,
