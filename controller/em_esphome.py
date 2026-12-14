@@ -3237,6 +3237,7 @@ async def ring_on_speaker(device, url: str) -> bool:
     if not await sat._speaker.reachable(target):
         return False
     await sat._speaker.prepare(target, volume_pct=int(getattr(device, "reply_volume", 0) or 0))
+    await sat._speaker.keep_paused(target)
     return await sat._speaker.announce(target, url)
 
 

@@ -30,7 +30,12 @@ class SpeakerCare:
     def __init__(self, send: Callable, calls: rs.CallTracker, name: Callable[[], str],
                  store: Callable[[dict | None], None] | None = None,
                  load: Callable | None = None) -> None:
-        self._send, self._calls, self._name = send, calls, name
+        self._calls, self._name = calls, name
+
+        def send_logged(msg) -> None:
+            log.debug(f"[{name()}] -> HA {getattr(msg, 'service', type(msg).__name__)}")
+            send(msg)
+        self._send = send_logged
         # `store` keeps what we changed across a controller restart (None clears
         # it); `load` returns it (an awaitable). Without them nothing persists.
         self._store, self._load = store, load
@@ -113,6 +118,16 @@ class SpeakerCare:
             self._remember()
             log.info(f"[{self._name()}] Paused {target} while the Echo listens")
             self._arm_watchdog()
+
+    async def keep_paused(self, target: str) -> None:
+        """Before each chime of a ring: if the speaker we paused is playing again
+        (a Sonos can start its queue on its own), pause it once more."""
+        if not self.paused:
+            return
+        state = await self.ask_state(target)
+        if state == "playing":
+            log.info(f"[{self._name()}] {target} was playing again during the ring; pausing it")
+            await self._call(lambda i: rs.media_request("media_pause", target, i))
 
     async def _set_volume(self, target: str, level: float) -> None:
         if self.old_volume is None:

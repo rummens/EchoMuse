@@ -201,3 +201,24 @@ def test_a_speaker_home_assistant_does_not_know_is_not_reachable():
         return await care.reachable("media_player.k")
     assert asyncio.run(go("idle")) and asyncio.run(go("playing")) and asyncio.run(go("paused"))
     assert not asyncio.run(go("")) and not asyncio.run(go("unavailable")) and not asyncio.run(go("unknown"))
+
+
+def test_music_that_starts_again_during_a_ring_is_paused_again():
+    import asyncio, em_reply_sink as rs, em_speaker_care as sc
+    sent = []
+
+    async def go(state):
+        calls = rs.CallTracker()
+
+        def send(m):
+            sent.append(m.service)
+            if m.service == "media_player.media_pause":
+                calls.resolve(m.call_id, True, "")
+        care = sc.SpeakerCare(send, calls, lambda: "t")
+        care.paused = True
+        care.ask_state = lambda target, attribute="": asyncio.sleep(0, result=state)
+        await care.keep_paused("media_player.k")
+    asyncio.run(go("paused"))
+    assert sent == []
+    asyncio.run(go("playing"))
+    assert sent == ["media_player.media_pause"]
