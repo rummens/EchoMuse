@@ -32,6 +32,12 @@ from esphome.vendor import api_pb2
 # Provisional: Phase 0 against a real HA gives the measured round trip.
 REDIRECT_ACK_TIMEOUT_S = 2.0
 
+# Seconds from sending the action to the speaker's first audible word. The
+# controller cannot hear the other speaker, so a reply's end is its length plus
+# this. PROVISIONAL: a Sonos behind HA's tts proxy, measured in Phase 0 of
+# the plan against the Echo playing the same reply; replace with the figure.
+REDIRECT_START_OFFSET_S = 1.2
+
 EVENT = "event"
 EVENT_NAME = "esphome.echomuse_reply"
 
@@ -98,6 +104,12 @@ def event_request(device_label: str, url: str, text: str,
             api_pb2.HomeassistantServiceMap(key="target", value=target),
         ],
     )
+
+
+def remaining_s(sent_at: float, duration_s: float, now: float) -> float:
+    """Seconds until a reply sent at `sent_at` (monotonic) has finished playing
+    elsewhere: start-up delay plus its length, less what has already passed."""
+    return max(0.0, sent_at + REDIRECT_START_OFFSET_S + duration_s - now)
 
 
 class CallTracker:

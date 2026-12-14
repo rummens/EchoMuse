@@ -18,6 +18,7 @@ import em_leds
 import em_listen
 import em_playback
 import em_player
+import em_reply_sink
 import em_scenes
 import em_state
 import em_wakeword
@@ -161,7 +162,10 @@ async def run_voice_locked(device: em_device.Device, trigger_label: str = "unkno
                 # ended (VAD_END), so anything on the mic from now on is
                 # a potential interruption. Spans thinking → playback;
                 # cancelled in the turn loop's finally.
-                if device.barge_in_enabled and (
+                # Not for a reply that will play on another speaker: this Echo's
+                # AEC cannot cancel it, so it would wake on it (#250). If that
+                # reply falls back to the Echo, post_turn_play starts one.
+                if device.barge_in_enabled and not em_reply_sink.target_for(device) and (
                     watcher is None or watcher.done()
                 ):
                     watcher = asyncio.create_task(

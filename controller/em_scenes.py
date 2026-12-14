@@ -229,6 +229,13 @@ def resolve(config: dict) -> dict:
         "listening_anim": listening_anim,
         "spin_anim":      spin_anim,
         "meter_anim":     meter_anim,
+        # The reply is playing on ANOTHER speaker (em_reply_sink): nothing on
+        # this Echo's own speaker for the meter to follow, so a slow throb
+        # says "answering". ttlSec is overridden per reply.
+        "speaking_anim":  {
+            "pattern": "pulse", "colors": outcome_colors,
+            "periodMs": 1400, "ttlSec": METER_TTL_PAD,
+        },
         # One slow throb — "I was listening and heard nothing."
         "nospeech_anim":  {
             "pattern": "pulse", "colors": outcome_colors,

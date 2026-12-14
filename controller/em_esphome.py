@@ -89,6 +89,8 @@ import em_recordings
 import em_runbarrier
 import em_earlytts
 import em_reply_sink
+import em_scenes
+import em_wire
 import em_speechgate
 import em_wav
 import em_oww_models
@@ -1287,7 +1289,7 @@ class EchoMuseSatellite(SatelliteServerProtocol):
 
     # ── Voice turn (outbound) ────────────────────────────────────────────
 
-    async def _redirect_reply(self, url: str, trace) -> bool:
+    async def _redirect_reply(self, url: str, trace, device) -> bool:
         """Play this turn's reply on another HA speaker, never on the Echo.
 
         True: handled (the Echo plays nothing). False: nothing was sent that
@@ -1295,8 +1297,14 @@ class EchoMuseSatellite(SatelliteServerProtocol):
         a media_player target the action is acknowledged by HA within
         REDIRECT_ACK_TIMEOUT_S or the reply falls back; "event" only fires
         esphome.echomuse_reply and trusts an automation to play it.
+
+        Returns when the reply has finished playing elsewhere, estimated from
+        its length (nothing here can hear that speaker), because the turn's
+        end opens the mic for a follow-up and releases the music duck.
         """
         target = self._reply_target
+        loop = asyncio.get_running_loop()
+        sent_at = loop.time()
         if target != em_reply_sink.EVENT:
             call_id, fut = self._reply_calls.new_call()
             self._send_one(em_reply_sink.action_request(target, url, call_id))
@@ -1308,24 +1316,53 @@ class EchoMuseSatellite(SatelliteServerProtocol):
                     f"perform Home Assistant actions' ticked for this Echo? Playing "
                     f"on the Echo instead."
                 )
+                device.reply_redirect_failed = f"{target}: Home Assistant did not confirm"
                 return False
+        device.reply_redirect_failed = ""
         self._send_one(em_reply_sink.event_request(
             self.label, url, self._reply_text, target))
         log.info(f"[{self._log_name}] Reply sent to {target}, not the Echo")
-        # The Echo plays nothing, so the turn's end is the reply's length: HA's
-        # URL is fetched once here and its PCM counted and dropped.
-        total = 0
+        cancelled = lambda: self._turn_cancelled or device.cancel_event.is_set()
+        device.reply_redirected = True
+        await device._set_speaking(True)
         try:
-            async for chunk in em_tts_audio.stream(url):
-                if trace and trace.t_tts_fetched_ms < 0:
-                    trace.t_tts_fetched_ms = trace.elapsed_ms()
-                total += len(chunk)
-        except Exception as e:
-            log.warning(f"[{self._log_name}] Could not measure the redirected reply: {e}")
+            await self._show_redirected(device, 0.0)
+            # HA's URL is fetched once here and its PCM counted and dropped.
+            total = 0
+            try:
+                async for chunk in em_tts_audio.stream(url):
+                    if trace and trace.t_tts_fetched_ms < 0:
+                        trace.t_tts_fetched_ms = trace.elapsed_ms()
+                    total += len(chunk)
+                    if cancelled():
+                        break
+            except Exception as e:
+                log.warning(f"[{self._log_name}] Could not measure the redirected reply: {e}")
+            duration = total / (em_wire.SPEAKER_RATE * 2)
+            if trace:
+                trace.tts_bytes = total
+            wait = em_reply_sink.remaining_s(sent_at, duration, loop.time())
+            await self._show_redirected(device, duration)
+            if not cancelled():
+                await em_earlytts.wait_until(cancelled, wait)
+            if self._tts_streamed_early:
+                # As the Echo path: INTENT_END carries continue_conversation.
+                await em_earlytts.wait_until(
+                    lambda: self._intent_ended or self._turn_cancelled, 2.0)
+        finally:
+            device.reply_redirected = False
+            await device._set_speaking(False)
         if trace:
-            trace.tts_bytes = total
-            trace.outcome = "redirected"
+            trace.outcome = ((self._turn_end_reason or "cancelled") if cancelled()
+                             else "redirected")
         return True
+
+    async def _show_redirected(self, device, duration_s: float) -> None:
+        """The ring while the reply plays elsewhere (a no-op without led_anim)."""
+        if device.led_anim_capable:
+            anim = dict(device.led_scene["speaking_anim"])
+            anim["ttlSec"] = em_scenes.meter_ttl(duration_s + em_reply_sink.REDIRECT_START_OFFSET_S)
+            await device.send_led_anim(anim)
 
     async def run_esphome_voice_turn(
         self,
@@ -1523,7 +1560,7 @@ class EchoMuseSatellite(SatelliteServerProtocol):
                 return
 
             if self._tts_audio_url and self._reply_target:
-                if await self._redirect_reply(self._tts_audio_url, trace):
+                if await self._redirect_reply(self._tts_audio_url, trace, device):
                     return
                 # Nothing has played: fall through to the Echo, which is the
                 # only place a reply may never be lost.

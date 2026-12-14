@@ -216,6 +216,13 @@ class Device:
         # "event" sends it to Home Assistant instead (em_reply_sink). Read per
         # turn by em_esphome. Config key: replyTarget.
         self.reply_target:  str   = ""
+        # True while a reply plays on ANOTHER speaker: the Echo's own speaker
+        # is silent, so its AEC cannot cancel what its mics hear and a barge
+        # cannot be told from the reply (#250). Set and cleared by em_esphome.
+        self.reply_redirected: bool = False
+        # Why the last redirect fell back to the Echo ("" = it did not), for
+        # the device card; cleared by the next redirect that works.
+        self.reply_redirect_failed: str = ""
         # This turn's captured mic audio, handed from _stream_mic_audio to
         # em_turn_record.persist_turn (which owns the write — it has the rowid the
         # filename is keyed on) and consumed there.

@@ -76,3 +76,27 @@ def test_empty_target_leaves_the_echo_path_alone(scenario):
             await wait_for(lambda: echo.voice_eos >= 1, 20, "the reply on the Echo")
             assert not calls
     scenario(body)
+
+
+def test_the_turn_lasts_as_long_as_the_reply_plays_elsewhere(scenario):
+    """The turn's end opens the mic for a follow-up and releases the music duck,
+    so it must wait for the other speaker: the reply's length plus start-up."""
+    import time
+
+    async def body(ctl):
+        _set_target(ctl, TARGET)
+        async with room(ctl) as (echo, ha, tts):
+            calls = []
+            ha.client.subscribe_service_calls(calls.append)
+            _, url = _reply(tts, seconds=2.0)
+            ha.pipeline = lambda h: h.answer("what time is it", "It is noon.", url)
+            await echo.wake(SPEECH)
+            await wait_for(lambda: any(not c.is_event for c in calls), 15, "the action")
+            sent = time.monotonic()
+            _ack(ha)
+            await wait_for(lambda: ctl.turns(echo.device_id) and
+                           ctl.turns(echo.device_id)[0]["outcome"] == "redirected", 15, "the turn to end")
+            took = time.monotonic() - sent
+            assert took >= 2.0, f"turn ended {took:.2f}s after the action, before a 2.0s reply could finish"
+            assert echo.voice_eos == 0
+    scenario(body)

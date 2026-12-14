@@ -2578,6 +2578,7 @@ function Detail({ device, token, onClose, onApprove, isAdmin, globalConfig, onDe
                 volumeCueCapable={!device.connected || !!device.volumeCueCapable}
                 remoteVolumeArcCapable={!device.connected || !!device.remoteVolumeArcCapable}
                 responseLevelCapable={!device.connected || !!device.responseLevelCapable}
+                replyRedirectFailed={device.connected ? (device.replyRedirectFailed || '') : ''}
                 stockSoundCapable={device.connected && !!device.stockSoundCapable}
                 wakeMicCapable={!device.connected || !!device.wakeMicCapable}
                 sendspinCapable={!device.connected || !!device.sendspinCapable}
@@ -10149,6 +10150,7 @@ function DeviceConfigForm({ config, onChange, disabled, sections, onScopeChange,
                             volumeCueCapable = true,
                             remoteVolumeArcCapable = true,
                             responseLevelCapable = true,
+                            replyRedirectFailed = '',
                             stockSoundCapable = false,
                             wakeMicCapable = true,
                             sendspinCapable = true, sendspinPanel = null,
@@ -10381,6 +10383,12 @@ function DeviceConfigForm({ config, onChange, disabled, sections, onScopeChange,
                 placeholder="media_player.lounge_sonos" spellCheck={false}
                 onChange={e => set('replyTarget', e.target.value.trim())}
                 className="em-inset em-input" style={{ width: '100%' }}/>
+              {replyRedirectFailed && (
+                <div className="em-label" style={{ marginTop: 'var(--space-3)', color: 'var(--warn)' }}>
+                  The last reply played on this Echo instead: {replyRedirectFailed}. Check that "Allow the
+                  device to perform Home Assistant actions" is ticked for it in Home Assistant.
+                </div>
+              )}
             </div>
             <div style={{ marginTop: 'var(--space-4)', ...inputStyle }}>
               <Select label="Response level"

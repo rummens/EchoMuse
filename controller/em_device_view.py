@@ -216,6 +216,8 @@ def merge_device(row, boot: dict | None = None) -> dict:
         "linkTls":          getattr(live, "secure", False) if live else False,
         # Why the controller is turning this device away, while it is.
         "linkRefused":      _link_refusals.get(device_id),
+        # Why the last reply meant for another speaker played here instead.
+        "replyRedirectFailed": getattr(live, "reply_redirect_failed", "") if live else "",
         # The device's owner held its button and it is waiting for Approve.
         "pairRequest":      em_pairing.pending_request(device_id),
         # Q4 fix (2026-07-05 review): near-miss counter — same lifecycle as

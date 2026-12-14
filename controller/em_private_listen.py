@@ -86,7 +86,8 @@ async def private_listen(device: em_device.Device) -> None:
                 device.barge_decided.set()
             continue
         over = device.speaking and not device.timer_alarm_ringing  # an unowned announcement
-        if over and not em_announce.wake_takes_turn(ev, device.barge_in_enabled):
+        if over and (device.reply_redirected
+                     or not em_announce.wake_takes_turn(ev, device.barge_in_enabled)):
             await device.listen_close(ev["session"], "speaking")
             continue
         device.private_turn_task = asyncio.create_task(
@@ -199,7 +200,8 @@ async def _private_barge(device: em_device.Device, ev: dict) -> None:
     session = ev["session"]
     in_playback = device.speaking or device.speaker_busy > 0
     phase = "playback" if in_playback else ("thinking" if device.thinking else None)
-    if not device.barge_in_enabled or phase is None or device.barge_detected:
+    if (not device.barge_in_enabled or phase is None or device.barge_detected
+            or device.reply_redirected):
         await device.listen_close(session, "busy")
         log.info(f"[{device.device_id}] wake during a turn declined "
                  f"({'barge-in off' if not device.barge_in_enabled else phase or 'listening'})")
