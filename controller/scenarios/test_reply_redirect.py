@@ -15,9 +15,10 @@ from test_voice_turn import room, _reply, SPEECH
 TARGET = "media_player.lounge_sonos"
 
 
-def _set_target(ctl, value, volume=0):
+def _set_target(ctl, value, volume=0, care=False):
     ctl.execute("UPDATE system_config SET value = ? WHERE key = 'global_device_config'",
-                json.dumps({"replyTarget": value, "replyVolume": volume}))
+                json.dumps({"replyTarget": value, "replyVolume": volume,
+                            "replySpeakerCare": care}))
 
 
 def _ack(ha, call_id=1, success=True):
@@ -194,9 +195,9 @@ def _asks_back_once(url):
     return pipeline
 
 
-def test_music_is_paused_for_a_follow_up_and_resumed_after(scenario):
+def test_music_is_paused_when_the_echo_listens_and_resumed_after(scenario):
     async def body(ctl):
-        _set_target(ctl, TARGET)
+        _set_target(ctl, TARGET, care=True)
         async with room(ctl) as (echo, ha, tts):
             calls = []
             _follow_up_room(ha, calls, "playing")
@@ -214,7 +215,7 @@ def test_music_is_paused_for_a_follow_up_and_resumed_after(scenario):
 
 def test_a_speaker_that_is_not_playing_is_left_alone(scenario):
     async def body(ctl):
-        _set_target(ctl, TARGET)
+        _set_target(ctl, TARGET, care=True)
         async with room(ctl) as (echo, ha, tts):
             calls = []
             _follow_up_room(ha, calls, "idle")
@@ -230,7 +231,7 @@ def test_a_speaker_that_is_not_playing_is_left_alone(scenario):
 
 def test_the_speaker_volume_is_set_for_the_reply_and_put_back(scenario):
     async def body(ctl):
-        _set_target(ctl, TARGET, volume=40)
+        _set_target(ctl, TARGET, volume=40, care=True)
         async with room(ctl) as (echo, ha, tts):
             calls = []
             _follow_up_room(ha, calls, "idle", volume="0.2")
@@ -243,4 +244,43 @@ def test_the_speaker_volume_is_set_for_the_reply_and_put_back(scenario):
             assert [dict(c.data)["volume_level"] for c in sets] == ["0.400", "0.200"]
             order = [c.service for c in calls if not c.is_event]
             assert order.index("media_player.play_media") > order.index("media_player.volume_set")
+    scenario(body)
+
+
+def test_without_the_setting_music_and_volume_are_left_alone(scenario):
+    async def body(ctl):
+        _set_target(ctl, TARGET, volume=40)            # care off
+        async with room(ctl) as (echo, ha, tts):
+            calls = []
+            _follow_up_room(ha, calls, "playing")
+            _, url = _reply(tts)
+            ha.pipeline = _asks_back_once(url)
+            await echo.wake(SPEECH)
+            await wait_for(lambda: any(c.service == "media_player.play_media" for c in calls), 20, "the reply")
+            import asyncio; await asyncio.sleep(8)
+            assert [c.service for c in calls if not c.is_event] == ["media_player.play_media"]
+    scenario(body)
+
+
+def test_a_finished_timer_rings_on_the_speaker_and_not_the_echo(scenario):
+    import shutil, urllib.request
+    from aioesphomeapi import VoiceAssistantTimerEventType as T
+    assert shutil.which("ffmpeg")
+
+    async def body(ctl):
+        _set_target(ctl, TARGET, care=True)
+        async with room(ctl) as (echo, ha, tts):
+            calls = []
+            _follow_up_room(ha, calls, "idle")
+            ha.client.send_voice_assistant_timer_event(
+                T.VOICE_ASSISTANT_TIMER_FINISHED, "t1", "pasta", 60, 0, False)
+            await wait_for(lambda: any(c.service == "media_player.play_media" for c in calls),
+                           10, "the chime sent to the speaker")
+            chime = next(c for c in calls if c.service == "media_player.play_media")
+            assert dict(chime.data)["entity_id"] == TARGET
+            url = dict(chime.data)["media_content_id"]
+            assert url.endswith("/sounds/timer_finished.flac")
+            body_bytes = await __import__("asyncio").to_thread(lambda: urllib.request.urlopen(url, timeout=5).read())
+            assert body_bytes[:4] == b"fLaC"
+            assert not echo.voice, "the Echo must stay silent"
     scenario(body)

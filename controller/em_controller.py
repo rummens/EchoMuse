@@ -71,6 +71,7 @@ from zeroconf import ServiceInfo
 import websockets
 from websockets.asyncio.server import ServerConnection as WebSocketServerProtocol
 
+import em_chime
 import em_db as db
 import em_events
 import em_credentials
@@ -516,6 +517,7 @@ async def handle_control(ws: WebSocketServerProtocol, secure: bool = False):
         device.stream_reply = bool(config.get("streamReply", False))
         device.reply_target = config.get("replyTarget", "")
         device.reply_volume = int(config.get("replyVolume", 0) or 0)
+        device.reply_speaker_care = bool(config.get("replySpeakerCare", False))
         device.barge_in_enabled = bool(config.get("bargeInEnabled", False))
         device.barge_threshold  = float(config.get("bargeInThreshold", 0.6))
         device.button_single_tap_event = bool(
@@ -1102,6 +1104,7 @@ async def main():
                 router,
                 SERVER_HOST,
                 SERVER_PORT,
+                process_request=em_chime.process_request,
                 ping_interval=em_wire.WS_PING_INTERVAL_S,
                 ping_timeout=em_wire.WS_PING_TIMEOUT_S,
                 max_size=10 * 1024 * 1024,
@@ -1112,6 +1115,7 @@ async def main():
                     SERVER_HOST,
                     SERVER_TLS_PORT,
                     ssl=tls_ctx,
+                    process_request=em_chime.process_request,
                     ping_interval=em_wire.WS_PING_INTERVAL_S,
                     ping_timeout=em_wire.WS_PING_TIMEOUT_S,
                     max_size=10 * 1024 * 1024,

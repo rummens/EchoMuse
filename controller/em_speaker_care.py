@@ -1,11 +1,13 @@
 """
 What a redirected reply does to the speaker it plays on (replyTarget).
 
-Two optional courtesies, both undone when the conversation ends:
-  * a follow-up is coming and music is playing: pause it, so the Echo hears
-    the answer and not the music (HA's announce leaves a paused speaker paused,
-    so the pause comes before the reply);
-  * `replyVolume` is set: play the reply at that volume.
+Optional courtesies (the `replySpeakerCare` setting), all undone when the
+conversation ends:
+  * the wake word was heard and music is playing: pause it, so the Echo's speech
+    recognition hears the person and not the music, and keep it paused through
+    any follow-up (HA's announce leaves a paused speaker paused, so the pause
+    comes before the reply);
+  * `replyVolume` is set: play replies, and the timer chime, at that volume.
 
 Nothing is touched that HA does not report (state is asked once, with a
 timeout), and a speaker that is not playing is never started. Pure of em_esphome:
@@ -30,9 +32,11 @@ class SpeakerCare:
         self.target = ""                    # the speaker we changed
         self.paused = False
         self.old_volume: float | None = None
+        self.level: float | None = None     # the volume we last set
         self._waiters: dict[tuple[str, str], asyncio.Future] = {}
         self._watchdog: asyncio.TimerHandle | None = None
         self._restore_task: asyncio.Task | None = None
+        self._pause_task: asyncio.Task | None = None
 
     # -- HA's answers --
     def on_state(self, entity_id: str, attribute: str, state: str) -> None:
@@ -49,6 +53,7 @@ class SpeakerCare:
         try:
             return str(await asyncio.wait_for(fut, rs.STATE_WAIT_S) or "")
         except asyncio.TimeoutError:
+            log.info(f"[{self._name()}] HA gave no {attribute or 'state'} for {entity_id}")
             return ""
         finally:
             self._waiters.pop(key, None)
@@ -59,14 +64,22 @@ class SpeakerCare:
         if await rs.wait_for_ack(ack, rs.REDIRECT_ACK_TIMEOUT_S):
             return True
         self._calls.forget(call_id)
+        log.info(f"[{self._name()}] HA did not confirm a speaker request")
         return False
 
     # -- before a reply --
-    async def prepare(self, target: str, *, follow_up: bool, volume_pct: int) -> None:
-        """Pause for a follow-up and/or set the reply volume, before the reply."""
+    def begin_listening(self, target: str) -> None:
+        """The Echo heard its wake word (or a follow-up opens): pause the music
+        now, without holding the turn up."""
         self._cancel_restore()
-        if follow_up and not self.paused:
-            await self._pause(target)
+        if not self.paused and not (self._pause_task and not self._pause_task.done()):
+            self._pause_task = em_tasks.spawn(self._pause(target))
+
+    async def prepare(self, target: str, *, volume_pct: int) -> None:
+        """Before a reply or chime: let a pause in flight finish, set the volume."""
+        self._cancel_restore()
+        if self._pause_task:
+            await asyncio.shield(self._pause_task)
         if volume_pct > 0:
             await self._set_volume(target, min(100, volume_pct) / 100.0)
 
@@ -75,7 +88,7 @@ class SpeakerCare:
             return
         if await self._call(lambda i: rs.media_request("media_pause", target, i)):
             self.target, self.paused = target, True
-            log.info(f"[{self._name()}] Paused {target} for the follow-up")
+            log.info(f"[{self._name()}] Paused {target} while the Echo listens")
             self._arm_watchdog()
 
     async def _set_volume(self, target: str, level: float) -> None:
@@ -88,22 +101,33 @@ class SpeakerCare:
                 return
             self.target, self.old_volume = target, old
             self._arm_watchdog()
-        if not await self._call(lambda i: rs.volume_request(target, level, i)):
+        if self.level == level:
+            return                           # already there (a ring sends many chimes)
+        if await self._call(lambda i: rs.volume_request(target, level, i)):
+            self.level = level
+        else:
             log.warning(f"[{self._name()}] Could not set {target} volume for the reply")
+
+    async def announce(self, target: str, url: str) -> bool:
+        """Play `url` on `target` as an announcement; True once HA confirms."""
+        return await self._call(lambda i: rs.action_request(target, url, i))
 
     # -- after the conversation --
     def end_conversation(self) -> None:
         """Put the speaker back (volume first, then the music). Called at the end
         of every turn that does not ask for a follow-up."""
-        if (self.paused or self.old_volume is not None) and not self._restore_task:
+        pending = self._pause_task and not self._pause_task.done()
+        if (self.paused or pending or self.old_volume is not None) and not self._restore_task:
             self._restore_task = em_tasks.spawn(self.restore(rs.RESTORE_GRACE_S))
 
     async def restore(self, grace_s: float = 0.0) -> None:
         try:
+            if self._pause_task:
+                await asyncio.shield(self._pause_task)   # it may still be landing
             if self.old_volume is not None and grace_s:
                 await asyncio.sleep(grace_s)
             target, old, paused = self.target, self.old_volume, self.paused
-            self.paused, self.old_volume = False, None
+            self.paused, self.old_volume, self.level = False, None, None
             self._clear_watchdog()
             if old is not None:
                 self._send(rs.volume_request(target, old))

@@ -74,6 +74,10 @@ ALARM_SOUND_FILE = os.path.join(
 MAX_RING_S  = 900.0
 # Silence the orchestrator inserts between looped bursts (seconds).
 BURST_GAP_S = 0.6
+# Seconds a speaker behind Home Assistant takes to start a chime it was sent
+# (replyTarget); the Echo's own speaker has no such delay. A rough figure that
+# only spaces the chimes, so one is not queued behind the last.
+SPEAKER_START_S = 1.0
 
 # LED cue while ringing — a distinct pulse, not one of the reserved status
 # colours (red=mute, orange=link, cyan=volume). Amber pulse reads as an alert

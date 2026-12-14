@@ -155,16 +155,24 @@ internal URL or a certificate from a public authority.
 Barge-in does not work for a reply that plays elsewhere, because the Dot's echo
 cancelling only removes its own speaker's sound.
 
-When the reply asks a question and the speaker is playing music, EchoMuse
-pauses the music before the reply, so the Dot can hear your answer, and starts it
-again when the conversation ends. Only a speaker that Home Assistant reports as
-playing is paused, and one that is not playing is never started. If the speaker is
-in a group, the whole group pauses and resumes.
+**Look after that speaker** is off by default. Turned on, EchoMuse does three
+things with the speaker you chose:
 
-**Speaker volume for replies** sets the speaker to that volume (1 to 100) while
-it speaks and puts it back about a second after the last reply. 0, the default,
-leaves its volume alone. Without a question in the reply, the music a Sonos
-resumes after the reply plays at the reply volume for that second.
+- It pauses the speaker's music when the Dot hears its wake word, so speech
+  recognition hears you and not the music, and starts it again about a second
+  after the conversation ends, follow-up questions included. Only a speaker that
+  Home Assistant reports as playing is paused, and one that is not playing is
+  never started. In a group, the whole group pauses and resumes.
+- It sets the speaker to **Speaker volume for replies** (1 to 100) while it
+  speaks and puts it back afterwards. 0 leaves its volume alone.
+- A finished timer rings on that speaker, at that volume, instead of on the Dot.
+  The Dot's button still stops it, and so does the wake word followed by speech.
+  The chime is fetched by the speaker from the controller's device port (8767,
+  plain `http`); if Home Assistant does not confirm the request, the Dot rings.
+
+With it off, music keeps playing while the Dot listens, and Home Assistant
+resumes it after each reply, so it can be playing again when the Dot listens for
+a follow-up question.
 
 To choose the speaker yourself, enter `event` instead. The controller then
 sends no audio and only fires the `esphome.echomuse_reply` event, which also

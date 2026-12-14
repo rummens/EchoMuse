@@ -356,6 +356,7 @@ class EchoMuseSatellite(SatelliteServerProtocol):
         self._speaker = em_speaker_care.SpeakerCare(
             self._send_one, self._reply_calls, lambda: self._log_name)
         self._reply_volume = 0
+        self._speaker_care = False
         self._conversation_id:  str = ""
         self._trace:            "em_turn_record.TurnTrace | None" = None
         # Set on VOICE_ASSISTANT_INTENT_END — the reliable "STT + intent
@@ -1331,8 +1332,8 @@ class EchoMuseSatellite(SatelliteServerProtocol):
         sent_at = loop.time()
         cancelled = lambda: self._turn_cancelled or device.cancel_event.is_set()
         if target != em_reply_sink.EVENT:
-            await self._speaker.prepare(
-                target, follow_up=self._continue_conversation, volume_pct=self._reply_volume)
+            if self._speaker_care:
+                await self._speaker.prepare(target, volume_pct=self._reply_volume)
             call_id, fut = self._reply_calls.new_call()
             self._send_one(em_reply_sink.action_request(target, url, call_id))
             try:
@@ -1457,6 +1458,10 @@ class EchoMuseSatellite(SatelliteServerProtocol):
         self._stream_reply          = bool(getattr(device, "stream_reply", False))
         self._reply_target          = em_reply_sink.target_for(device) or ""
         self._reply_volume          = int(getattr(device, "reply_volume", 0) or 0)
+        self._speaker_care          = bool(getattr(device, "reply_speaker_care", False)) \
+            and self._reply_target not in ("", em_reply_sink.EVENT)
+        if self._speaker_care:
+            self._speaker.begin_listening(self._reply_target)    # music off while it listens
         device.turn_reply_target    = self._reply_target
         self._reply_text            = ""
         self._intent_ended          = False
@@ -3145,6 +3150,29 @@ async def dismiss_timer_alarm(device_id: str) -> bool:
     if server is None:
         return False
     return await server.dismiss_timer_alarm()
+
+
+async def ring_on_speaker(device, url: str) -> bool:
+    """One timer chime on the device's replyTarget speaker, at replyVolume. False
+    means ring on the Echo instead: no such speaker, HA not connected, or it did
+    not confirm (the "Allow the device to perform Home Assistant actions" box)."""
+    target = em_reply_sink.target_for(device)
+    server = _servers.get(device.device_id)
+    sat = server.get_satellite() if server else None
+    if (not url or not target or target == em_reply_sink.EVENT or sat is None
+            or not getattr(device, "reply_speaker_care", False)):
+        return False
+    sat._speaker.begin_listening(target)      # music stays off for the whole ring
+    await sat._speaker.prepare(target, volume_pct=int(getattr(device, "reply_volume", 0) or 0))
+    return await sat._speaker.announce(target, url)
+
+
+def end_ring_on_speaker(device_id: str) -> None:
+    """The alarm is over: put the speaker's volume back."""
+    server = _servers.get(device_id)
+    sat = server.get_satellite() if server else None
+    if sat is not None:
+        sat._speaker.end_conversation()
 
 
 def send_button_event(device_id: str, event_type: str) -> None:

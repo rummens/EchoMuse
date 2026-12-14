@@ -11,6 +11,7 @@ import logging
 import os
 
 import em_db as db
+import em_chime
 import em_dbwriter
 import em_device
 import em_esphome as esphome
@@ -269,6 +270,7 @@ async def _ring_timer_alarm(device: em_device.Device) -> None:
             f"[{device.device_id}] Timer alarm — waited for the in-flight "
             f"turn to finish before ringing"
         )
+    burst_s = len(pcm) / (em_wire.SPEAKER_RATE * 2)
     await em_player.interrupt(device.device_id)
     loop = asyncio.get_event_loop()
     t0 = loop.time()
@@ -286,7 +288,17 @@ async def _ring_timer_alarm(device: em_device.Device) -> None:
             #
             # Held: a wake word was heard, and the ring stays silent until
             # the hold is released or runs out (_hold_alarms).
-            if device.speaker_busy or device.timer_alarm_held:
+            if device.timer_alarm_held:
+                await asyncio.sleep(0.1)
+                continue
+            # With replyTarget set the alarm rings on that speaker, as replies
+            # do; a speaker that does not confirm leaves the Echo to ring.
+            if await esphome.ring_on_speaker(device, em_chime.url(em_state.link)):
+                # Each chime is an announcement the speaker plays out (and
+                # starts late); the next waits for it, so they do not queue.
+                await asyncio.sleep(burst_s + em_timers.SPEAKER_START_S + em_timers.BURST_GAP_S)
+                continue
+            if device.speaker_busy:
                 await asyncio.sleep(0.1)
                 continue
             in_turn = device.voice_lock.locked()
@@ -322,6 +334,7 @@ async def _ring_timer_alarm(device: em_device.Device) -> None:
     finally:
         device.timer_alarm_task   = None
         device.timer_alarm_hold_t = 0.0
+        esphome.end_ring_on_speaker(device.device_id)
         # The mic was never stopped, but a turn taken over the chime may have
         # left it routed — the same defensive restart the turn path ends with.
         await device.mic_start()

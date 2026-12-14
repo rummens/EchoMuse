@@ -9934,7 +9934,7 @@ const STAGE_MONO = "var(--font-mono)";
 // control sitting under a toggle that does not govern it would look fine and
 // be silently wrong.
 const CONFIG_SECTIONS = {
-  "playback": ["eqBands", "eqLoudness", "duckDb", "responseLevel", "limiterEnabled", "limiterThreshold", "limiterRelease", "bassGuardEnabled", "bassGuardDb", "streamReply", "volumeButtonSound", "replyTarget", "replyVolume"],
+  "playback": ["eqBands", "eqLoudness", "duckDb", "responseLevel", "limiterEnabled", "limiterThreshold", "limiterRelease", "bassGuardEnabled", "bassGuardDb", "streamReply", "volumeButtonSound", "replyTarget", "replyVolume", "replySpeakerCare"],
   "wakeword": ["owwModel", "owwThreshold", "owwSpeexNs", "bargeInEnabled", "bargeInThreshold", "wakeArbitrationMs", "owwOnDevice", "wakeSound", "wakeSoundLevel", "wakeClipCapture", "wakeClipMinScore", "wakeClipKeep"],
   "microphones": ["adcMicpga", "adcDigitalGain", "micGainDb", "beamformingEnabled", "beamAngle", "wakeMic", "aecEnabled", "aecDelayMs", "aecTailMs", "aecRefSource", "nsAsr", "saveUtterances"],
   "ring": ["ledScene", "ledListenColor", "ledThinkColor", "remoteVolumeArc", "meterAttack", "meterDecay", "meterFloor", "meterGamma", "meterRef", "meterCurve"],
@@ -10384,13 +10384,20 @@ function DeviceConfigForm({ config, onChange, disabled, sections, onScopeChange,
                 onChange={e => set('replyTarget', e.target.value.trim())}
                 className="em-inset em-input" style={{ width: '100%' }}/>
               <div style={{ marginTop: 'var(--space-4)' }}>
-                <NumberField
-                  label="Speaker volume for replies"
-                  sub="the speaker above is set to this while it speaks and put back afterwards. 0 leaves its volume alone."
-                  value={config.replyVolume ?? 0}
-                  min={0} max={100} unit="%"
-                  onChange={v => set('replyVolume', v)}/>
+                <Toggle label="Look after that speaker"
+                  sub="pauses its music while this Echo listens, sets its volume for replies, and rings timers there instead of on the Echo"
+                  value={config.replySpeakerCare ?? false} onChange={v => set('replySpeakerCare', v)}/>
               </div>
+              {config.replySpeakerCare && (
+                <div style={{ marginTop: 'var(--space-4)' }}>
+                  <NumberField
+                    label="Speaker volume for replies"
+                    sub="set while it speaks and put back afterwards. 0 leaves its volume alone."
+                    value={config.replyVolume ?? 0}
+                    min={0} max={100} unit="%"
+                    onChange={v => set('replyVolume', v)}/>
+                </div>
+              )}
               {replyRedirectFailed && (
                 <div className="em-label" style={{ marginTop: 'var(--space-3)', color: 'var(--warn)' }}>
                   The last reply played on this Echo instead: {replyRedirectFailed}. Check that "Allow the

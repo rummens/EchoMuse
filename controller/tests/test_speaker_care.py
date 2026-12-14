@@ -30,10 +30,11 @@ class Ha:
         return [m.service for m in self.sent if hasattr(m, "service")]
 
 
-def test_a_playing_speaker_is_paused_for_a_follow_up_and_resumed():
+def test_a_playing_speaker_is_paused_when_the_echo_listens_and_resumed():
     async def go():
         ha = Ha("playing")
-        await ha.care.prepare("media_player.k", follow_up=True, volume_pct=0)
+        ha.care.begin_listening("media_player.k")
+        await ha.care.prepare("media_player.k", volume_pct=0)
         assert ha.services() == ["media_player.media_pause"] and ha.care.paused
         await ha.care.restore()
         assert ha.services() == ["media_player.media_pause", "media_player.media_play"]
@@ -45,16 +46,17 @@ def test_a_speaker_that_is_not_playing_is_never_started():
     async def go():
         for state in ("idle", "paused", ""):
             ha = Ha(state)
-            await ha.care.prepare("media_player.k", follow_up=True, volume_pct=0)
+            ha.care.begin_listening("media_player.k")
+            await ha.care.prepare("media_player.k", volume_pct=0)
             await ha.care.restore()
             assert ha.services() == []
     _run(go())
 
 
-def test_no_follow_up_and_no_volume_touches_nothing():
+def test_no_listening_and_no_volume_touches_nothing():
     async def go():
         ha = Ha("playing")
-        await ha.care.prepare("media_player.k", follow_up=False, volume_pct=0)
+        await ha.care.prepare("media_player.k", volume_pct=0)
         assert ha.sent == []
     _run(go())
 
@@ -62,7 +64,8 @@ def test_no_follow_up_and_no_volume_touches_nothing():
 def test_the_volume_is_set_and_put_back_before_the_music():
     async def go():
         ha = Ha("playing", volume="0.2")
-        await ha.care.prepare("media_player.k", follow_up=True, volume_pct=40)
+        ha.care.begin_listening("media_player.k")
+        await ha.care.prepare("media_player.k", volume_pct=40)
         await ha.care.restore()
         vols = [(m.service, [x.value for x in m.data if x.key == "volume_level"])
                 for m in ha.sent if getattr(m, "service", "").endswith("volume_set")]
@@ -76,7 +79,7 @@ def test_a_volume_the_speaker_already_has_or_cannot_report_is_left_alone():
     async def go():
         for vol in ("0.4", "", "unknown"):
             ha = Ha("idle", volume=vol)
-            await ha.care.prepare("media_player.k", follow_up=False, volume_pct=40)
+            await ha.care.prepare("media_player.k", volume_pct=40)
             assert "media_player.volume_set" not in ha.services(), vol
     _run(go())
 
@@ -84,9 +87,10 @@ def test_a_volume_the_speaker_already_has_or_cannot_report_is_left_alone():
 def test_a_second_turn_keeps_the_first_volume_to_restore():
     async def go():
         ha = Ha("idle", volume="0.2")
-        await ha.care.prepare("media_player.k", follow_up=True, volume_pct=40)
+        ha.care.begin_listening("media_player.k")
+        await ha.care.prepare("media_player.k", volume_pct=40)
         ha.volume = "0.4"                                   # now reads our own change
-        await ha.care.prepare("media_player.k", follow_up=False, volume_pct=40)
+        await ha.care.prepare("media_player.k", volume_pct=40)
         await ha.care.restore()
         last = [m for m in ha.sent if getattr(m, "service", "").endswith("volume_set")][-1]
         assert [x.value for x in last.data if x.key == "volume_level"] == ["0.200"]
@@ -98,7 +102,8 @@ def test_a_pause_that_is_not_acknowledged_is_not_remembered():
         rs.REDIRECT_ACK_TIMEOUT_S, old = 0.05, rs.REDIRECT_ACK_TIMEOUT_S
         try:
             ha = Ha("playing", ack=False)
-            await ha.care.prepare("media_player.k", follow_up=True, volume_pct=0)
+            ha.care.begin_listening("media_player.k")
+            await ha.care.prepare("media_player.k", volume_pct=0)
             assert not ha.care.paused
         finally:
             rs.REDIRECT_ACK_TIMEOUT_S = old
@@ -111,7 +116,8 @@ def test_no_answer_from_ha_means_no_change():
         try:
             ha = Ha("playing")
             ha.care.on_state = lambda *a: None             # HA says nothing
-            await ha.care.prepare("media_player.k", follow_up=True, volume_pct=40)
+            ha.care.begin_listening("media_player.k")
+            await ha.care.prepare("media_player.k", volume_pct=40)
             assert ha.services() == []
         finally:
             rs.STATE_WAIT_S = old
@@ -123,9 +129,10 @@ def test_the_end_of_a_conversation_restores_after_the_grace_and_a_new_one_cancel
         rs.RESTORE_GRACE_S, old = 0.05, rs.RESTORE_GRACE_S
         try:
             ha = Ha("playing", volume="0.2")
-            await ha.care.prepare("media_player.k", follow_up=True, volume_pct=40)
+            ha.care.begin_listening("media_player.k")
+            await ha.care.prepare("media_player.k", volume_pct=40)
             ha.care.end_conversation()
-            await ha.care.prepare("media_player.k", follow_up=False, volume_pct=40)  # cancels it
+            await ha.care.prepare("media_player.k", volume_pct=40)  # cancels it
             await asyncio.sleep(0.15)
             assert "media_player.media_play" not in ha.services()
             ha.care.end_conversation()

@@ -208,9 +208,14 @@ DEFAULT_DEVICE_CONFIG = {
     # the reply plays on the Echo. Controller-side only, read per turn.
     "replyTarget":      "",
     # replyVolume: percent (1-100) to set the replyTarget speaker to while it
-    # speaks, put back afterwards; 0 leaves its volume alone. A follow-up also
-    # pauses music playing there (em_speaker_care). Controller-side only.
+    # speaks, put back afterwards; 0 leaves its volume alone. Used only with
+    # replySpeakerCare (em_speaker_care). Controller-side only.
     "replyVolume":      0,
+    # replySpeakerCare: with replyTarget a media player, also pause music
+    # playing on it while the Echo listens (wake word to end of conversation),
+    # apply replyVolume, and ring timers there instead of on the Echo. Off by
+    # default. Controller-side only.
+    "replySpeakerCare": False,
     "owwModel":         "hey_jarvis_v0.1",
     # Multi-device wake SUPPRESSION window (ms), not a wait. The first
     # device to detect answers immediately; any other device detecting
