@@ -156,7 +156,9 @@ Before the first use, allow the Dot to ask Home Assistant to play audio:
 
 If that box is not ticked, or Home Assistant does not confirm the request
 within two seconds, the reply plays on the Dot as usual and the controller log
-says why. A reply is never lost.
+says why. The same happens when Home Assistant does not know the speaker or
+reports it as unavailable, for example a Sonos that is switched off, which Home
+Assistant would otherwise accept and stay silent for. A reply is never lost.
 
 The speaker has to be able to open the address Home Assistant gives it for the
 reply. That is Home Assistant's internal URL. A speaker cannot open an
