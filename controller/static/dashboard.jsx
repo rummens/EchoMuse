@@ -2579,6 +2579,7 @@ function Detail({ device, token, onClose, onApprove, isAdmin, globalConfig, onDe
                 remoteVolumeArcCapable={!device.connected || !!device.remoteVolumeArcCapable}
                 responseLevelCapable={!device.connected || !!device.responseLevelCapable}
                 replyRedirectFailed={device.connected ? (device.replyRedirectFailed || '') : ''}
+                replyActionsBlocked={device.connected && !!device.replyActionsBlocked}
                 stockSoundCapable={device.connected && !!device.stockSoundCapable}
                 wakeMicCapable={!device.connected || !!device.wakeMicCapable}
                 sendspinCapable={!device.connected || !!device.sendspinCapable}
@@ -10151,6 +10152,7 @@ function DeviceConfigForm({ config, onChange, disabled, sections, onScopeChange,
                             remoteVolumeArcCapable = true,
                             responseLevelCapable = true,
                             replyRedirectFailed = '',
+                            replyActionsBlocked = false,
                             stockSoundCapable = false,
                             wakeMicCapable = true,
                             sendspinCapable = true, sendspinPanel = null,
@@ -10401,6 +10403,12 @@ function DeviceConfigForm({ config, onChange, disabled, sections, onScopeChange,
                     value={config.replyVolume ?? 0}
                     min={0} max={100} unit="%"
                     onChange={v => set('replyVolume', v)}/>
+                </div>
+              )}
+              {replyActionsBlocked && (
+                <div className="em-label" style={{ marginTop: 'var(--space-3)', color: 'var(--warn)' }}>
+                  Home Assistant has not allowed this Echo to perform actions, so replies play on it. Tick
+                  "Allow the device to perform Home Assistant actions" for it in Home Assistant.
                 </div>
               )}
               {replyRedirectFailed && (

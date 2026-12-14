@@ -231,6 +231,9 @@ class Device:
         # Why the last redirect fell back to the Echo ("" = it did not), for
         # the device card; cleared by the next redirect that works.
         self.reply_redirect_failed: str = ""
+        # HA lets this Echo perform actions (the ESPHome entry's box): None with no
+        # HA attached, False until it subscribes. Set by em_esphome; device card.
+        self.ha_actions_allowed: bool | None = None
         # This turn's captured mic audio, handed from _stream_mic_audio to
         # em_turn_record.persist_turn (which owns the write — it has the rowid the
         # filename is keyed on) and consumed there.

@@ -21,6 +21,7 @@ import em_health
 import em_ota
 import em_pairing
 import em_releases
+import em_reply_sink
 import em_state
 import em_volume
 from version import firmware_update as _firmware_update
@@ -218,6 +219,9 @@ def merge_device(row, boot: dict | None = None) -> dict:
         "linkRefused":      _link_refusals.get(device_id),
         # Why the last reply meant for another speaker played here instead.
         "replyRedirectFailed": getattr(live, "reply_redirect_failed", "") if live else "",
+        # replyTarget is set, HA is attached, and it has not allowed actions.
+        "replyActionsBlocked": bool(live and em_reply_sink.target_for(live) not in (None, em_reply_sink.EVENT)
+                                    and getattr(live, "ha_actions_allowed", None) is False),
         # The device's owner held its button and it is waiting for Approve.
         "pairRequest":      em_pairing.pending_request(device_id),
         # Q4 fix (2026-07-05 review): near-miss counter — same lifecycle as

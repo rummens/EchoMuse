@@ -325,3 +325,30 @@ def test_without_the_setting_the_echo_follows_home_assistant(scenario):
             import asyncio; await asyncio.sleep(3)
             assert "Continuing conversation" not in ctl.log()
     scenario(body)
+
+
+def test_an_announcement_from_home_assistant_plays_on_the_speaker(scenario):
+    async def body(ctl):
+        _set_target(ctl, TARGET)
+        async with room(ctl) as (echo, ha, tts):
+            calls = []
+            _follow_up_room(ha, calls, "idle")
+            _, url = _reply(tts)
+            done = await ha.client.send_voice_assistant_announcement_await_response(
+                url, 30, text="Dinner is ready")
+            assert done.success
+            action = next(c for c in calls if c.service == "media_player.play_media")
+            assert action.data["entity_id"] == TARGET and action.data["media_content_id"] == url
+            assert "Announcement played on" in ctl.log()
+    scenario(body)
+
+
+def test_an_announcement_nobody_confirms_plays_on_the_echo(scenario):
+    async def body(ctl):
+        _set_target(ctl, TARGET)
+        async with room(ctl) as (echo, ha, tts):
+            _, url = _reply(tts)
+            await ha.client.send_voice_assistant_announcement_await_response(
+                url, 30, text="Dinner is ready")        # HA never answers the action
+            assert "Announcement not redirected" in ctl.log()
+    scenario(body)

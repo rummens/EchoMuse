@@ -163,8 +163,19 @@ reply. That is Home Assistant's internal URL. A speaker cannot open an
 `https` address whose certificate it does not trust, so use a plain `http`
 internal URL or a certificate from a public authority.
 
-Barge-in does not work for a reply that plays elsewhere, because the Dot's echo
-cancelling only removes its own speaker's sound.
+Announcements that Home Assistant asks the Dot to speak (`assist_satellite.announce`,
+`start_conversation`, `ask_question`) play on that speaker too, with the same
+fallback to the Dot. Audio sent straight to the Dot's own media player with
+`media_player.play_media` stays on the Dot.
+
+You cannot interrupt a reply that plays elsewhere. Barge-in is off for it,
+because the Dot's echo cancelling only removes its own speaker's sound, and
+Home Assistant cannot cancel an announcement already sent to a Sonos. Saying the
+wake word during a reply does not stop it.
+
+If Home Assistant is connected and the box above is not ticked, the Dot's card in
+the dashboard says so, and the same message appears when the last reply or
+announcement had to play on the Dot.
 
 **Look after that speaker** is off by default. Turned on, EchoMuse does three
 things with the speaker you chose:
@@ -180,6 +191,9 @@ things with the speaker you chose:
   The Dot's button still stops it, and so does the wake word followed by speech.
   The chime is fetched by the speaker from the controller's device port (8767,
   plain `http`); if Home Assistant does not confirm the request, the Dot rings.
+
+If the controller stops in the middle of a conversation, it puts the speaker's
+music and volume back the next time Home Assistant connects to the Dot.
 
 With it off, music keeps playing while the Dot listens, and Home Assistant
 resumes it after each reply, so it can be playing again when the Dot listens for

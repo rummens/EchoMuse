@@ -2152,6 +2152,30 @@ def set_wake_word_enabled(device_id: str, enabled: bool) -> None:
         )
 
 
+def set_speaker_hold(device_id: str, record: dict | None) -> None:
+    """What the reply redirect changed on a speaker (paused, volume), so a
+    controller that dies mid-conversation can put it back (em_speaker_care).
+    None clears it. Not a config key; no schema change (system_config)."""
+    key = f"speaker_hold:{device_id}"
+    with _tx() as conn:
+        if record is None:
+            conn.execute("DELETE FROM system_config WHERE key = ?", (key,))
+        else:
+            conn.execute("INSERT OR REPLACE INTO system_config (key, value) VALUES (?, ?)",
+                         (key, json.dumps(record)))
+
+
+def get_speaker_hold(device_id: str) -> dict | None:
+    row = _q1("SELECT value FROM system_config WHERE key = ?", (f"speaker_hold:{device_id}",))
+    if row is None or not row["value"]:
+        return None
+    try:
+        rec = json.loads(row["value"])
+    except (json.JSONDecodeError, TypeError):
+        return None
+    return rec if isinstance(rec, dict) else None
+
+
 def get_global_device_config() -> dict:
     """
     Return the fleet-wide default device config.

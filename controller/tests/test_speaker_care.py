@@ -142,3 +142,51 @@ def test_the_end_of_a_conversation_restores_after_the_grace_and_a_new_one_cancel
         finally:
             rs.RESTORE_GRACE_S = old
     _run(go())
+
+
+def test_a_conversation_is_remembered_and_forgotten():
+    import asyncio, em_reply_sink as rs, em_speaker_care as sc
+    saved = []
+
+    async def go():
+        sent = []
+        calls = rs.CallTracker()
+        care = sc.SpeakerCare(sent.append, calls, lambda: "t", store=saved.append)
+        care.target, care.paused, care.old_volume = "media_player.k", True, 0.2
+        care._remember()
+        await care.restore()
+    asyncio.run(go())
+    assert saved == [{"target": "media_player.k", "paused": True, "volume": 0.2}, None]
+
+
+def test_a_speaker_a_dead_controller_left_changed_is_put_back():
+    import asyncio, em_reply_sink as rs, em_speaker_care as sc
+    sent, saved = [], []
+
+    left = [{"target": "media_player.k", "paused": True, "volume": 0.2}]
+
+    async def load():
+        return left.pop() if left else None      # the store was cleared after the first
+
+    async def go():
+        care = sc.SpeakerCare(sent.append, rs.CallTracker(), lambda: "t", store=saved.append, load=load)
+        await care.recover()
+        await care.recover()                      # nothing left to put back the second time
+    asyncio.run(go())
+    assert [m.service for m in sent] == ["media_player.volume_set", "media_player.media_play"]
+    assert saved == [None]
+
+
+def test_recover_leaves_a_conversation_in_progress_alone():
+    import asyncio, em_reply_sink as rs, em_speaker_care as sc
+    sent = []
+
+    async def load():
+        return {"target": "media_player.k", "paused": True, "volume": None}
+
+    async def go():
+        care = sc.SpeakerCare(sent.append, rs.CallTracker(), lambda: "t", store=lambda r: None, load=load)
+        care.paused = True
+        await care.recover()
+    asyncio.run(go())
+    assert sent == []

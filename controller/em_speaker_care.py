@@ -27,8 +27,13 @@ log = logging.getLogger("echomuse.esphome")
 
 
 class SpeakerCare:
-    def __init__(self, send: Callable, calls: rs.CallTracker, name: Callable[[], str]) -> None:
+    def __init__(self, send: Callable, calls: rs.CallTracker, name: Callable[[], str],
+                 store: Callable[[dict | None], None] | None = None,
+                 load: Callable | None = None) -> None:
         self._send, self._calls, self._name = send, calls, name
+        # `store` keeps what we changed across a controller restart (None clears
+        # it); `load` returns it (an awaitable). Without them nothing persists.
+        self._store, self._load = store, load
         self.target = ""                    # the speaker we changed
         self.paused = False
         self.old_volume: float | None = None
@@ -88,6 +93,7 @@ class SpeakerCare:
             return
         if await self._call(lambda i: rs.media_request("media_pause", target, i)):
             self.target, self.paused = target, True
+            self._remember()
             log.info(f"[{self._name()}] Paused {target} while the Echo listens")
             self._arm_watchdog()
 
@@ -100,6 +106,7 @@ class SpeakerCare:
             if abs(old - level) < 0.005:
                 return
             self.target, self.old_volume = target, old
+            self._remember()
             self._arm_watchdog()
         if self.level == level:
             return                           # already there (a ring sends many chimes)
@@ -111,6 +118,25 @@ class SpeakerCare:
     async def announce(self, target: str, url: str) -> bool:
         """Play `url` on `target` as an announcement; True once HA confirms."""
         return await self._call(lambda i: rs.action_request(target, url, i))
+
+    async def play_announcement(self, target: str, url: str, text: str, *, volume_pct: int,
+                                measure: Callable) -> bool:
+        """HA announced `url` (assist_satellite.announce and friends): play it on
+        `target` and return when it has finished, estimated from its length.
+        False when HA did not confirm, so the Echo plays it instead."""
+        loop = asyncio.get_running_loop()
+        if volume_pct:
+            await self.prepare(target, volume_pct=volume_pct)
+        sent_at = loop.time()
+        if not await self.announce(target, url):
+            return False
+        try:
+            seconds = float(await measure(url))
+        except Exception:
+            seconds = 0.0
+        seconds = seconds or max(2.0, len(text) / 15.0)
+        await asyncio.sleep(rs.remaining_s(sent_at, seconds, loop.time()))
+        return True
 
     # -- after the conversation --
     def end_conversation(self) -> None:
@@ -134,9 +160,34 @@ class SpeakerCare:
             if paused:
                 self._send(rs.media_request("media_play", target))
             if old is not None or paused:
+                if self._store:
+                    self._store(None)
                 log.info(f"[{self._name()}] Restored {target}")
         finally:
             self._restore_task = None
+
+    def _remember(self) -> None:
+        if self._store:
+            self._store({"target": self.target, "paused": self.paused,
+                         "volume": self.old_volume})
+
+    async def recover(self) -> None:
+        """A controller that died mid-conversation left a speaker paused or at the
+        reply volume. Put it back once HA can be asked. Idle state only: a
+        conversation in progress already has this in memory."""
+        if not self._load or self.paused or self.old_volume is not None or self._pause_task:
+            return
+        saved = await self._load()
+        if not saved or not saved.get("target"):
+            return
+        target, old, paused = saved["target"], saved.get("volume"), bool(saved.get("paused"))
+        if old is not None:
+            self._send(rs.volume_request(target, float(old)))
+        if paused:
+            self._send(rs.media_request("media_play", target))
+        self._store(None)
+        log.warning(f"[{self._name()}] The controller stopped mid-conversation; restored "
+                    f"{target} ({'resumed' if paused else 'volume only'})")
 
     def _cancel_restore(self) -> None:
         if self._restore_task and not self._restore_task.done():

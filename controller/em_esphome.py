@@ -81,6 +81,7 @@ from zeroconf import ServiceInfo
 import em_boards
 import em_state
 import em_db as db
+import em_dbwriter
 import em_events
 import em_hostip
 import em_ns
@@ -355,7 +356,10 @@ class EchoMuseSatellite(SatelliteServerProtocol):
         # What a redirected reply did to its speaker (kept across the turns of
         # one conversation) and the HA state answers it waits on.
         self._speaker = em_speaker_care.SpeakerCare(
-            self._send_one, self._reply_calls, lambda: self._log_name)
+            self._send_one, self._reply_calls, lambda: self._log_name,
+            store=lambda rec: em_dbwriter.submit(db.set_speaker_hold, device_id, rec),
+            load=lambda: asyncio.get_running_loop().run_in_executor(
+                None, db.get_speaker_hold, device_id))
         self._reply_volume = 0
         self._speaker_care = False
         self._listen_after_question = False
@@ -775,6 +779,9 @@ class EchoMuseSatellite(SatelliteServerProtocol):
         if isinstance(msg, api_pb2.SubscribeHomeassistantServicesRequest):
             # No response defined; HA proceeds fine without one.
             log.debug(f"[{self._log_name}] SubscribeHomeassistantServicesRequest (no response)")
+            # Actions are allowed: put back a speaker a dead controller left changed.
+            em_tasks.spawn(self._speaker.recover())
+            _set_actions_allowed(self.device_id, True)
             yield _HANDLED
             return
 
@@ -900,6 +907,7 @@ class EchoMuseSatellite(SatelliteServerProtocol):
                 msg.media_id,
                 preannounce_media_id=msg.preannounce_media_id,
                 start_conversation=msg.start_conversation,
+                text=msg.text,
             ))
             yield api_pb2.MediaPlayerStateResponse(
                 key=MEDIA_PLAYER_KEY,
@@ -1231,6 +1239,7 @@ class EchoMuseSatellite(SatelliteServerProtocol):
         media_id: str,
         preannounce_media_id: str = "",
         start_conversation: bool = False,
+        text: str = "",
     ) -> None:
         """
         Background task: fetch TTS audio from HA, play it, then tell HA the
@@ -1268,18 +1277,21 @@ class EchoMuseSatellite(SatelliteServerProtocol):
             # restart.
             self._send_one(self._media_state_msg())
 
-        await em_announce.run(
-            media_id,
-            fetch=em_tts_audio.fetch,
-            play=self._announce_play_cb(),
-            on_finished=reply,
-            log_name=self._log_name,
-            preannounce_media_id=preannounce_media_id,
-            # The Echo listens straight after this message, so its quiet
-            # tail is time the person waits before they can answer.
-            tail=((lambda pcm: em_announce.set_trailing_quiet(pcm, em_tts_audio.WIRE_RATE))
-                  if start_conversation else None),
-        )
+        if await self._redirect_announcement(media_id, text, start_conversation):
+            reply(True)        # played on the replyTarget speaker
+        else:
+            await em_announce.run(
+                media_id,
+                fetch=em_tts_audio.fetch,
+                play=self._announce_play_cb(),
+                on_finished=reply,
+                log_name=self._log_name,
+                preannounce_media_id=preannounce_media_id,
+                # The Echo listens straight after this message, so its quiet
+                # tail is time the person waits before they can answer.
+                tail=((lambda pcm: em_announce.set_trailing_quiet(pcm, em_tts_audio.WIRE_RATE))
+                      if start_conversation else None),
+            )
 
         # AFTER the reply, deliberately. HA blocks on AnnounceFinished for the
         # whole announcement (`_do_announce` awaits it), so a turn started
@@ -1319,6 +1331,40 @@ class EchoMuseSatellite(SatelliteServerProtocol):
         self._reply_calls.fail_all()      # a waiting redirect falls back at once
         if self._link_lost_cb:
             self._link_lost_cb(sat)
+
+    async def _redirect_announcement(self, media_id: str, text: str, start_conversation: bool) -> bool:
+        """An announcement HA asked this Echo to speak goes to the replyTarget
+        speaker too. True: played there. False: nothing played; the Echo does it.
+        play_media announce=true, aimed at the Echo's own player, is left alone."""
+        device = em_state.devices.get(self.device_id)
+        target = em_reply_sink.target_for(device) if device else None
+        if not target or target == em_reply_sink.EVENT or not media_id:
+            return False
+
+        async def measure(url: str) -> float:
+            total = 0
+            chunks = em_tts_audio.stream(url)
+            async with contextlib.aclosing(chunks):
+                async for chunk in chunks:
+                    total += len(chunk)
+            return total / (em_wire.SPEAKER_RATE * 2)
+
+        care = bool(device.reply_speaker_care)
+        try:
+            played = await self._speaker.play_announcement(
+                target, media_id, text,
+                volume_pct=int(device.reply_volume or 0) if care else 0, measure=measure)
+        finally:
+            if care and not start_conversation:
+                self._speaker.end_conversation()
+        if played:
+            device.reply_redirect_failed = ""
+            log.info(f"[{self._log_name}] Announcement played on {target}")
+        else:
+            log.warning(f"[{self._log_name}] Announcement not redirected to {target}: Home "
+                        f"Assistant did not confirm. Playing on the Echo instead.")
+            device.reply_redirect_failed = f"{target}: Home Assistant did not confirm"
+        return played
 
     async def _redirect_reply(self, url: str, trace, device) -> bool:
         """Play this turn's reply on another HA speaker, never on the Echo.
@@ -2499,12 +2545,14 @@ class DeviceESPhomeServer:
             owning_server=self,
         )
         self._active_satellite = satellite
+        _set_actions_allowed(self.device_id, False)   # until HA subscribes to them
         log.info(f"[esphome.{self.device_id[-8:]}] HA connected on port {self.port}")
         return satellite
 
     def _on_satellite_disconnected(self, satellite: EchoMuseSatellite) -> None:
         if self._active_satellite is satellite:
             self._active_satellite = None
+            _set_actions_allowed(self.device_id, None)
             log.info(f"[esphome.{self.device_id[-8:]}] HA disconnected")
 
     async def start(self, host: str) -> None:
@@ -3157,6 +3205,14 @@ async def dismiss_timer_alarm(device_id: str) -> bool:
     if server is None:
         return False
     return await server.dismiss_timer_alarm()
+
+
+def _set_actions_allowed(device_id: str, allowed) -> None:
+    """Whether HA lets this Echo perform actions (the box on its ESPHome entry):
+    None with no HA connected, False until HA subscribes to them. Device card."""
+    device = em_state.devices.get(device_id)
+    if device is not None:
+        device.ha_actions_allowed = allowed
 
 
 async def ring_on_speaker(device, url: str) -> bool:
