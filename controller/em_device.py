@@ -216,6 +216,8 @@ class Device:
         # "event" sends it to Home Assistant instead (em_reply_sink). Read per
         # turn by em_esphome. Config key: replyTarget.
         self.reply_target:  str   = ""
+        self.timer_sound: str = "default"      # timerSound / timerSoundUrl (em_sounds)
+        self.timer_sound_url: str = ""
         self.reply_speaker_care: bool = False   # replySpeakerCare
         self.reply_volume:  int   = 0     # replyVolume, percent; 0 = leave the speaker's volume
         # True while a reply plays on ANOTHER speaker: the Echo's own speaker

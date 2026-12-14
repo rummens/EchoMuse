@@ -1,13 +1,13 @@
 {
  "files": {
-  "em_db.py": 3598,
+  "em_db.py": 3603,
   "em_esphome.py": 3379
  },
  "functions": {
   "em_barge_watcher.barge_watcher": 293,
-  "em_controller.handle_control": 592,
+  "em_controller.handle_control": 594,
   "em_db.record_device_stats": 206,
-  "em_device.Device.__init__": 412,
+  "em_device.Device.__init__": 414,
   "em_device_view.merge_device": 185,
   "em_esphome.EchoMuseSatellite.__init__": 155,
   "em_esphome.EchoMuseSatellite._handle_voice_event": 226,

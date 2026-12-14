@@ -11,7 +11,7 @@ import logging
 import os
 
 import em_db as db
-import em_chime
+import em_sounds
 import em_dbwriter
 import em_device
 import em_esphome as esphome
@@ -171,54 +171,20 @@ async def dismiss_by_speech(device: em_device.Device) -> None:
         await em_leds.leds_off(d)
 
 
-_alarm_pcm_cache: "bytes | None" = None
-
-
-async def _alarm_burst_pcm() -> bytes:
+async def _alarm_burst_pcm(device: em_device.Device) -> bytes:
     """
-    The alarm burst as 48kHz mono S16_LE, decoded once and cached.
+    The alarm burst as 48kHz mono S16_LE: the sound chosen in `timerSound`
+    (em_sounds), decoded once and cached.
 
-    The bundled Voice PE sound is already 48kHz mono, so this is a straight
-    decode with no resample.
-
-    Returns b"" if the sound cannot be produced, and the caller refuses to
-    ring. There is deliberately no synthesised fallback: a device that alerts
-    with a different sound from every other one is harder to support than one
-    that says loudly that its install is broken, and the file ships in the
-    image (Dockerfile) so its absence is a packaging fault, not a runtime
-    condition to paper over.
+    Returns b"" if even the bundled default cannot be produced, and the caller
+    refuses to ring. There is deliberately no synthesised fallback: a device
+    that alerts with a different sound from every other one is harder to
+    support than one that says loudly that its install is broken, and the files
+    ship in the image (Dockerfile) so their absence is a packaging fault.
     """
-    global _alarm_pcm_cache
-    if _alarm_pcm_cache is not None:
-        return _alarm_pcm_cache
-
-    if not os.path.exists(em_timers.ALARM_SOUND_FILE):
-        log.error(
-            f"Timer alarm sound missing at {em_timers.ALARM_SOUND_FILE} — "
-            f"timers cannot ring. Is sounds/ present in the image?"
-        )
-        return b""
-    try:
-        proc = await asyncio.create_subprocess_exec(
-            "ffmpeg", "-hide_banner", "-loglevel", "error",
-            "-i", em_timers.ALARM_SOUND_FILE,
-            "-f", "s16le", "-acodec", "pcm_s16le",
-            "-ar", str(em_wire.SPEAKER_RATE), "-ac", "1", "-",
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-        )
-        pcm, err = await proc.communicate()
-    except FileNotFoundError:
-        log.error("ffmpeg not found — timers cannot ring")
-        return b""
-    if proc.returncode != 0 or not pcm:
-        log.error(
-            f"Timer alarm sound failed to decode — timers cannot ring "
-            f"({err.decode(errors='replace').strip()[:200]})"
-        )
-        return b""
-
-    _alarm_pcm_cache = pcm
+    pcm = await em_sounds.pcm(em_sounds.source_for(device))
+    if not pcm:
+        log.error("Timer alarm sound cannot be produced — timers cannot ring")
     return pcm
 
 
@@ -258,7 +224,7 @@ async def _ring_timer_alarm(device: em_device.Device) -> None:
     detection holds the ring silent (_hold_alarms) while _dismiss_by_speech
     listens for whether anyone speaks.
     """
-    pcm = await _alarm_burst_pcm()
+    pcm = await _alarm_burst_pcm(device)
     if not pcm:
         # Already logged, with the reason. Clear the registry so the timer is
         # not left "finished but not ringing", which would make the next
@@ -293,7 +259,11 @@ async def _ring_timer_alarm(device: em_device.Device) -> None:
                 continue
             # With replyTarget set the alarm rings on that speaker, as replies
             # do; a speaker that does not confirm leaves the Echo to ring.
-            if await esphome.ring_on_speaker(device, em_chime.url(em_state.link)):
+            if await esphome.ring_on_speaker(
+                    device, em_sounds.speaker_url(em_sounds.source_for(device), em_state.link)):
+                # The Echo is silent but must still say a button is needed.
+                if device.led_anim_capable:
+                    await device.send_led_anim(dict(em_timers.TIMER_ANIM))
                 # Each chime is an announcement the speaker plays out (and
                 # starts late); the next waits for it, so they do not queue.
                 await asyncio.sleep(burst_s + em_timers.SPEAKER_START_S + em_timers.BURST_GAP_S)

@@ -70,6 +70,10 @@ async def apply_live_config(device_id: str, live, effective: dict) -> None:
         if effective["replyTarget"] != live.reply_target:
             live.reply_redirect_failed = ""
         live.reply_target = effective["replyTarget"]
+    if "timerSound" in effective:
+        live.timer_sound = effective["timerSound"]
+    if "timerSoundUrl" in effective:
+        live.timer_sound_url = effective["timerSoundUrl"]
     if "replySpeakerCare" in effective:
         live.reply_speaker_care = bool(effective["replySpeakerCare"])
     if "replyVolume" in effective:

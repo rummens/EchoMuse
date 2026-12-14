@@ -1,5 +1,9 @@
 # Bundled sounds
 
+`timer_bell.flac`, `timer_chime.flac` and `timer_beep.flac` are tones synthesised for
+this project with ffmpeg's `aevalsrc` (sine waves with a decay). They are
+dedicated to the public domain (CC0), so they carry no attribution.
+
 `timer_finished.flac` is taken unmodified from the Home Assistant Voice
 Preview Edition sound set, so a finished timer sounds like the one people
 already know from HA's own hardware rather than a tone this project invented.

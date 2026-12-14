@@ -31,6 +31,7 @@ import logging
 import math
 
 import em_reply_sink
+import em_sounds
 
 INT = "an integer"
 FLOAT = "a number"
@@ -88,6 +89,8 @@ KINDS: dict[str, str] = {
     "replyTarget": STR,
     "replyVolume": INT,
     "replySpeakerCare": BOOL,
+    "timerSound": STR,
+    "timerSoundUrl": STR,
     "owwSpeexNs": BOOL,
     "nsAsr": BOOL,
     "saveUtterances": BOOL,
@@ -142,6 +145,15 @@ def problems(body: dict, stored: dict) -> list[str]:
             and not (stored.get("replyTarget") == target)):
         out.append("replyTarget must be empty, \"event\", or a media_player "
                    f"entity id such as media_player.lounge_sonos, got {target!r}")
+    sound, url = body.get("timerSound"), body.get("timerSoundUrl")
+    if (isinstance(sound, str) and not em_sounds.valid_choice(sound)
+            and stored.get("timerSound") != sound):
+        out.append(f"timerSound must be one of {sorted(em_sounds.BUILTIN)} or "
+                   f"\"{em_sounds.CUSTOM}\", got {sound!r}")
+    if (isinstance(url, str) and not em_sounds.valid_url(url)
+            and stored.get("timerSoundUrl") != url):
+        out.append("timerSoundUrl must be empty, an http(s) URL or a media-source:// "
+                   f"id, got {url[:80]!r}")
     return out
 
 

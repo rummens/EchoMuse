@@ -202,6 +202,20 @@ automation:
           announce: true
 ```
 
+### Timer sound
+
+**Timer sound** chooses what rings when a timer finishes: the Home Assistant Voice
+PE sound (the default), a bell, a chime, a beep, or **Custom**. It applies to the
+Dot and, with **Look after that speaker** on, to the speaker you chose. Home
+Assistant ships no sounds of its own, so there is nothing more to pick from
+there.
+
+For a custom sound, enter an `http` or `https` address, or the Home Assistant
+media-folder form `media-source://media_source/local/timer.mp3`, which is how to
+play a file you have put in Home Assistant's media folder. A Sonos plays MP3 or
+WAV only. The Dot itself plays an `http` or `https` address and uses the default
+sound for a `media-source://` one.
+
 ### Speaker protection
 Keeps bass the driver cannot deliver from muddying everything above it. Leave
 it on.

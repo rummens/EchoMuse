@@ -216,6 +216,11 @@ DEFAULT_DEVICE_CONFIG = {
     # apply replyVolume, and ring timers there instead of on the Echo. Off by
     # default. Controller-side only.
     "replySpeakerCare": False,
+    # timerSound: what a finished timer rings, a bundled id (em_sounds.BUILTIN)
+    # or "custom" with timerSoundUrl (an http(s) URL or a Home Assistant
+    # media-source id). Controller-side only.
+    "timerSound":       "default",
+    "timerSoundUrl":    "",
     "owwModel":         "hey_jarvis_v0.1",
     # Multi-device wake SUPPRESSION window (ms), not a wait. The first
     # device to detect answers immediately; any other device detecting

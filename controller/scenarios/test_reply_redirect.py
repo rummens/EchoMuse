@@ -279,8 +279,11 @@ def test_a_finished_timer_rings_on_the_speaker_and_not_the_echo(scenario):
             chime = next(c for c in calls if c.service == "media_player.play_media")
             assert dict(chime.data)["entity_id"] == TARGET
             url = dict(chime.data)["media_content_id"]
-            assert url.endswith("/sounds/timer_finished.flac")
+            assert url.endswith("/sounds/default.wav")
             body_bytes = await __import__("asyncio").to_thread(lambda: urllib.request.urlopen(url, timeout=5).read())
-            assert body_bytes[:4] == b"fLaC"
+            assert body_bytes[:4] == b"RIFF"
             assert not echo.voice, "the Echo must stay silent"
+            # Silent, but its ring says a button is needed.
+            await wait_for(lambda: any((m.get("anim") or {}).get("colors") == [[255, 170, 0]]
+                                       for m in echo.sent("led_anim")), 10, "the amber ring")
     scenario(body)

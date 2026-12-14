@@ -9934,7 +9934,7 @@ const STAGE_MONO = "var(--font-mono)";
 // control sitting under a toggle that does not govern it would look fine and
 // be silently wrong.
 const CONFIG_SECTIONS = {
-  "playback": ["eqBands", "eqLoudness", "duckDb", "responseLevel", "limiterEnabled", "limiterThreshold", "limiterRelease", "bassGuardEnabled", "bassGuardDb", "streamReply", "volumeButtonSound", "replyTarget", "replyVolume", "replySpeakerCare"],
+  "playback": ["eqBands", "eqLoudness", "duckDb", "responseLevel", "limiterEnabled", "limiterThreshold", "limiterRelease", "bassGuardEnabled", "bassGuardDb", "streamReply", "volumeButtonSound", "replyTarget", "replyVolume", "replySpeakerCare", "timerSound", "timerSoundUrl"],
   "wakeword": ["owwModel", "owwThreshold", "owwSpeexNs", "bargeInEnabled", "bargeInThreshold", "wakeArbitrationMs", "owwOnDevice", "wakeSound", "wakeSoundLevel", "wakeClipCapture", "wakeClipMinScore", "wakeClipKeep"],
   "microphones": ["adcMicpga", "adcDigitalGain", "micGainDb", "beamformingEnabled", "beamAngle", "wakeMic", "aecEnabled", "aecDelayMs", "aecTailMs", "aecRefSource", "nsAsr", "saveUtterances"],
   "ring": ["ledScene", "ledListenColor", "ledThinkColor", "remoteVolumeArc", "meterAttack", "meterDecay", "meterFloor", "meterGamma", "meterRef", "meterCurve"],
@@ -10402,6 +10402,34 @@ function DeviceConfigForm({ config, onChange, disabled, sections, onScopeChange,
                 <div className="em-label" style={{ marginTop: 'var(--space-3)', color: 'var(--warn)' }}>
                   The last reply played on this Echo instead: {replyRedirectFailed}. Check that "Allow the
                   device to perform Home Assistant actions" is ticked for it in Home Assistant.
+                </div>
+              )}
+            </div>
+            <div style={{ marginTop: 'var(--space-4)', ...inputStyle }}>
+              <label className="em-field__label" htmlFor="timerSound">Timer sound</label>
+              <div className="em-field__help">
+                What rings when a timer finishes: on this Echo, or on the speaker above when "Look after that
+                speaker" is on. A Sonos plays only MP3 or WAV.
+              </div>
+              <select id="timerSound" value={config.timerSound ?? 'default'}
+                onChange={e => set('timerSound', e.target.value)} className="em-inset em-input">
+                <option value="default">Home Assistant Voice PE</option>
+                <option value="bell">Bell</option>
+                <option value="chime">Chime</option>
+                <option value="beep">Beep</option>
+                <option value="custom">Custom…</option>
+              </select>
+              {config.timerSound === 'custom' && (
+                <div style={{ marginTop: 'var(--space-3)' }}>
+                  <input id="timerSoundUrl" type="text" value={config.timerSoundUrl ?? ''}
+                    aria-label="Custom timer sound address"
+                    placeholder="http://homeassistant.local:8123/local/timer.mp3  or  media-source://media_source/local/timer.mp3"
+                    spellCheck={false} onChange={e => set('timerSoundUrl', e.target.value.trim())}
+                    className="em-inset em-input" style={{ width: '100%' }}/>
+                  <div className="em-field__help">
+                    An http(s) address, or a file in Home Assistant's media folder as media-source://. The Echo
+                    itself plays only an http(s) address and uses the default sound for a media-source one.
+                  </div>
                 </div>
               )}
             </div>
