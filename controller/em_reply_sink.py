@@ -1,0 +1,143 @@
+"""
+Where a voice reply is played: the Echo, or another Home Assistant speaker.
+
+The controller already speaks ESPHome to Home Assistant, and HA already offers
+a satellite the right to call a HA action (`SubscribeHomeassistantServicesRequest`,
+answered by ticking "Allow the device to perform Home Assistant actions" on the
+ESPHome entry). So a redirected reply is a `media_player.play_media` action
+sent over the satellite connection, with HA's own TTS URL, and the audio is
+never streamed to the Echo. No HA token and no `homeassistant_api` permission
+is involved (#171, em_cacerts).
+
+Pure: asyncio and the standard library, plus the vendored protobuf module for
+message construction. No import of em_esphome or aiohttp, so the test suite
+can load it (em_earlytts and em_announce follow the same rule).
+
+The device setting is `replyTarget`:
+  ""                         the Echo plays the reply (default; nothing here runs)
+  "media_player.<object_id>" play it on that player (and fire the event)
+  "event"                    fire the event only; an automation plays it
+"""
+
+from __future__ import annotations
+
+import asyncio
+import re
+from typing import Optional
+
+from esphome.vendor import api_pb2
+
+# How long HA has to confirm the action before the reply plays on the Echo
+# instead. Nothing has played by then, so this is added delay, not a gap.
+# Provisional: Phase 0 against a real HA gives the measured round trip.
+REDIRECT_ACK_TIMEOUT_S = 2.0
+
+EVENT = "event"
+EVENT_NAME = "esphome.echomuse_reply"
+
+# HA's entity id grammar: domain.object_id, lowercase letters, digits and
+# underscores; an object id may not start or end with an underscore, and the
+# whole id is at most 255 characters.
+_PLAYER = re.compile(r"^media_player\.[a-z0-9]+(?:_[a-z0-9]+)*$")
+_MAX_ENTITY_ID = 255
+
+
+def valid(value) -> bool:
+    """Whether `value` is an acceptable `replyTarget`."""
+    if not isinstance(value, str):
+        return False
+    if value in ("", EVENT):
+        return True
+    return len(value) <= _MAX_ENTITY_ID and _PLAYER.match(value) is not None
+
+
+def target_for(device) -> Optional[str]:
+    """The setting this turn acts on: a media_player id, "event", or None for
+    the Echo itself. A stored value that does not validate is the Echo."""
+    value = getattr(device, "reply_target", "")
+    if not value or not valid(value):
+        return None
+    return value
+
+
+def action_request(entity_id: str, url: str, call_id: int) -> api_pb2.HomeassistantActionRequest:
+    """`media_player.play_media` for HA's TTS `url`.
+
+    `data` values are strings on the wire, but `announce` must reach the
+    service as a bool, so it goes through `data_template`. `call_id` 0 means
+    "no response wanted", so a caller that wants the ack passes 1 or more.
+    """
+    if call_id < 1:
+        raise ValueError("call_id must be at least 1 to receive a response")
+    return api_pb2.HomeassistantActionRequest(
+        service="media_player.play_media",
+        data=[
+            api_pb2.HomeassistantServiceMap(key="entity_id", value=entity_id),
+            api_pb2.HomeassistantServiceMap(key="media_content_id", value=url),
+            api_pb2.HomeassistantServiceMap(key="media_content_type", value="music"),
+        ],
+        data_template=[
+            api_pb2.HomeassistantServiceMap(key="announce", value="{{ true }}"),
+        ],
+        call_id=call_id,
+    )
+
+
+def event_request(device_label: str, url: str, text: str,
+                  target: str) -> api_pb2.HomeassistantActionRequest:
+    """The `esphome.echomuse_reply` event, so an automation can route a reply
+    itself (a Sonos group, a speaker chosen by the time of day). Fire and
+    forget: an event has no response."""
+    return api_pb2.HomeassistantActionRequest(
+        service=EVENT_NAME,
+        is_event=True,
+        data=[
+            api_pb2.HomeassistantServiceMap(key="device", value=device_label),
+            api_pb2.HomeassistantServiceMap(key="url", value=url),
+            api_pb2.HomeassistantServiceMap(key="text", value=text),
+            api_pb2.HomeassistantServiceMap(key="target", value=target),
+        ],
+    )
+
+
+class CallTracker:
+    """Issues `call_id`s and resolves the future of the one a response names."""
+
+    def __init__(self) -> None:
+        self._next = 1
+        self._pending: dict[int, asyncio.Future] = {}
+
+    def new_call(self) -> tuple[int, asyncio.Future]:
+        call_id = self._next
+        self._next += 1
+        fut = asyncio.get_running_loop().create_future()
+        self._pending[call_id] = fut
+        return call_id, fut
+
+    def resolve(self, call_id: int, success: bool, error: str = "") -> bool:
+        """Settle a call. An id nobody is waiting for is ignored (False)."""
+        fut = self._pending.pop(call_id, None)
+        if fut is None or fut.done():
+            return False
+        fut.set_result((bool(success), error))
+        return True
+
+    def forget(self, call_id: int) -> None:
+        self._pending.pop(call_id, None)
+
+    def fail_all(self) -> None:
+        """The link went away: nobody will answer."""
+        for fut in self._pending.values():
+            if not fut.done():
+                fut.set_result((False, "connection lost"))
+        self._pending.clear()
+
+
+async def wait_for_ack(fut: asyncio.Future, timeout_s: float) -> bool:
+    """True only when `success` arrives within `timeout_s`. A failure, no
+    answer, or a cancelled wait is False."""
+    try:
+        success, _ = await asyncio.wait_for(asyncio.shield(fut), timeout_s)
+    except asyncio.TimeoutError:
+        return False
+    return bool(success)

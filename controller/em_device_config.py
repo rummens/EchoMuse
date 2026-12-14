@@ -66,6 +66,8 @@ async def apply_live_config(device_id: str, live, effective: dict) -> None:
             live.wake_clip_min_score = 0.20
     if "streamReply" in effective:
         live.stream_reply = bool(effective["streamReply"])
+    if "replyTarget" in effective:
+        live.reply_target = effective["replyTarget"]
     if "bargeInEnabled" in effective:
         live.barge_in_enabled = bool(effective["bargeInEnabled"])
     if "bargeInThreshold" in effective:

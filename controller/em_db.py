@@ -199,6 +199,14 @@ DEFAULT_DEVICE_CONFIG = {
     # slower, which the controller cannot tell in advance. See em_earlytts.
     # Controller-side only, read per turn; the device ignores the key.
     "streamReply":      False,
+    # replyTarget: where the spoken reply plays. "" (default) is the Echo.
+    # A Home Assistant media player ("media_player.lounge_sonos") plays it
+    # there instead and the Echo stays silent; "event" only fires
+    # esphome.echomuse_reply for an automation. Needs "Allow the device to
+    # perform Home Assistant actions" ticked for this Echo in HA (Settings >
+    # Devices > ESPHome > the Echo's Voice Assistant > Configure); without it
+    # the reply plays on the Echo. Controller-side only, read per turn.
+    "replyTarget":      "",
     "owwModel":         "hey_jarvis_v0.1",
     # Multi-device wake SUPPRESSION window (ms), not a wait. The first
     # device to detect answers immediately; any other device detecting

@@ -129,6 +129,56 @@ With it on, the wait for a reply to begin — 30 seconds by default, and the
 add-on's **Reply wait** option if a tool-using agent needs longer (#805) — only
 has to be met by the first words.
 
+### Play replies on another speaker
+Off by default, so replies play on the Dot. To play them on another speaker in
+Home Assistant, such as a Sonos, enter that speaker's entity ID in
+**Play replies on another speaker**, for example `media_player.lounge_sonos`.
+The Dot still listens, shows its lights and asks follow-up questions. Only the
+spoken reply moves.
+
+Before the first use, allow the Dot to ask Home Assistant to play audio:
+
+1. In Home Assistant, open **Settings**, then **Devices & services**, then
+   **ESPHome**.
+2. Select the Dot's **Voice Assistant** entry, then **Configure**.
+3. Tick **Allow the device to perform Home Assistant actions** and save.
+
+If that box is not ticked, or Home Assistant does not confirm the request
+within two seconds, the reply plays on the Dot as usual and the controller log
+says why. A reply is never lost.
+
+The speaker has to be able to open the address Home Assistant gives it for the
+reply. That is Home Assistant's internal URL. A speaker cannot open an
+`https` address whose certificate it does not trust, so use a plain `http`
+internal URL or a certificate from a public authority.
+
+Barge-in does not work for a reply that plays elsewhere, because the Dot's echo
+cancelling only removes its own speaker's sound.
+
+To choose the speaker yourself, enter `event` instead. The controller then
+sends no audio and only fires the `esphome.echomuse_reply` event, which also
+fires for a reply sent to a speaker. The event carries `device`, `url`, `text`
+and `target`. This automation plays the reply on a speaker chosen by the time of
+day:
+
+```yaml
+automation:
+  - alias: Play EchoMuse replies on the right speaker
+    triggers:
+      - trigger: event
+        event_type: esphome.echomuse_reply
+    actions:
+      - action: media_player.play_media
+        target:
+          entity_id: >-
+            {{ 'media_player.bedroom' if now().hour >= 22
+               else 'media_player.lounge_sonos' }}
+        data:
+          media_content_id: "{{ trigger.event.data.url }}"
+          media_content_type: music
+          announce: true
+```
+
 ### Speaker protection
 Keeps bass the driver cannot deliver from muddying everything above it. Leave
 it on.

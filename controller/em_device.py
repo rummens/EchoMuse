@@ -212,6 +212,10 @@ class Device:
         # TTS_END (em_earlytts). Read per turn by em_esphome. Config key:
         # streamReply. Off by default.
         self.stream_reply:  bool  = False
+        # replyTarget: "" = the Echo plays the reply; a media_player.* id or
+        # "event" sends it to Home Assistant instead (em_reply_sink). Read per
+        # turn by em_esphome. Config key: replyTarget.
+        self.reply_target:  str   = ""
         # This turn's captured mic audio, handed from _stream_mic_audio to
         # em_turn_record.persist_turn (which owns the write — it has the rowid the
         # filename is keyed on) and consumed there.

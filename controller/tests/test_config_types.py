@@ -186,3 +186,12 @@ def test_registration_filters_before_it_pushes():
              and getattr(n.func, "attr", None) == "drop_invalid"]
     assert drops, "handle_control no longer calls em_config_types.drop_invalid"
     assert drops[0].lineno < pushes[0].lineno, "drop_invalid must run before the push"
+
+
+def test_reply_target_is_refused_unless_a_player_event_or_empty():
+    for good in ("", "event", "media_player.lounge_sonos"):
+        assert T.problems({"replyTarget": good}, {}) == []
+    assert T.problems({"replyTarget": "light.x"}, {})
+    assert T.problems({"replyTarget": 5}, {})
+    # a value already stored is not refused again (read-modify-write saves)
+    assert T.problems({"replyTarget": "light.x"}, {"replyTarget": "light.x"}) == []

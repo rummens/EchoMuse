@@ -30,6 +30,8 @@ from __future__ import annotations
 import logging
 import math
 
+import em_reply_sink
+
 INT = "an integer"
 FLOAT = "a number"
 BOOL = "true or false"
@@ -83,6 +85,7 @@ KINDS: dict[str, str] = {
     "buttonMultiTapMs": INT,
     "wakeArbitrationMs": INT,
     "streamReply": BOOL,
+    "replyTarget": STR,
     "owwSpeexNs": BOOL,
     "nsAsr": BOOL,
     "saveUtterances": BOOL,
@@ -132,6 +135,11 @@ def problems(body: dict, stored: dict) -> list[str]:
         if key in stored and stored[key] == body[key] and type(stored[key]) is type(body[key]):
             continue
         out.append(f"{key} must be {KINDS[key]}, got {body[key]!r}")
+    target = body.get("replyTarget")
+    if (isinstance(target, str) and not em_reply_sink.valid(target)
+            and not (stored.get("replyTarget") == target)):
+        out.append("replyTarget must be empty, \"event\", or a media_player "
+                   f"entity id such as media_player.lounge_sonos, got {target!r}")
     return out
 
 

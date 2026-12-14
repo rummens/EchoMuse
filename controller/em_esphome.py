@@ -88,6 +88,7 @@ import em_announce
 import em_recordings
 import em_runbarrier
 import em_earlytts
+import em_reply_sink
 import em_speechgate
 import em_wav
 import em_oww_models
@@ -343,6 +344,9 @@ class EchoMuseSatellite(SatelliteServerProtocol):
         # The device's streamReply setting, read once per turn (off by
         # default: see em_earlytts for why this is the user's choice).
         self._stream_reply      = False
+        # replyTarget (per turn) and the reply text for its event: em_reply_sink.
+        self._reply_target, self._reply_text = "", ""
+        self._reply_calls       = em_reply_sink.CallTracker()
         self._conversation_id:  str = ""
         self._trace:            "em_turn_record.TurnTrace | None" = None
         # Set on VOICE_ASSISTANT_INTENT_END — the reliable "STT + intent
@@ -762,6 +766,14 @@ class EchoMuseSatellite(SatelliteServerProtocol):
             yield _HANDLED
             return
 
+        if isinstance(msg, api_pb2.HomeassistantActionResponse):
+            # HA's answer to an action we sent (em_reply_sink): the reply
+            # redirect waits on it. An id nobody waits for is ignored.
+            if not self._reply_calls.resolve(msg.call_id, msg.success, msg.error_message):
+                log.debug(f"[{self._log_name}] ActionResponse for unknown call {msg.call_id}")
+            yield _HANDLED
+            return
+
         if isinstance(msg, api_pb2.VoiceAssistantResponse):
             # HA's ack to our VoiceAssistantRequest. `port` is only meaningful
             # for the UDP audio-return path used by real ESP32 firmware in
@@ -982,6 +994,7 @@ class EchoMuseSatellite(SatelliteServerProtocol):
         elif event_type == ET.VOICE_ASSISTANT_TTS_START:
             log.info(f"[{self._log_name}] TTS starting")
             self._tts_started = True
+            self._reply_text = str(data.get("text", "") or "")
 
         elif event_type == ET.VOICE_ASSISTANT_TTS_END:
             # TTS URL arrives here in some pipeline configurations.
@@ -1274,6 +1287,46 @@ class EchoMuseSatellite(SatelliteServerProtocol):
 
     # ── Voice turn (outbound) ────────────────────────────────────────────
 
+    async def _redirect_reply(self, url: str, trace) -> bool:
+        """Play this turn's reply on another HA speaker, never on the Echo.
+
+        True: handled (the Echo plays nothing). False: nothing was sent that
+        plays audio, so the caller plays the reply on the Echo as usual. For
+        a media_player target the action is acknowledged by HA within
+        REDIRECT_ACK_TIMEOUT_S or the reply falls back; "event" only fires
+        esphome.echomuse_reply and trusts an automation to play it.
+        """
+        target = self._reply_target
+        if target != em_reply_sink.EVENT:
+            call_id, fut = self._reply_calls.new_call()
+            self._send_one(em_reply_sink.action_request(target, url, call_id))
+            if not await em_reply_sink.wait_for_ack(fut, em_reply_sink.REDIRECT_ACK_TIMEOUT_S):
+                self._reply_calls.forget(call_id)
+                log.warning(
+                    f"[{self._log_name}] Reply not redirected to {target}: Home "
+                    f"Assistant did not confirm the action. Is 'Allow the device to "
+                    f"perform Home Assistant actions' ticked for this Echo? Playing "
+                    f"on the Echo instead."
+                )
+                return False
+        self._send_one(em_reply_sink.event_request(
+            self.label, url, self._reply_text, target))
+        log.info(f"[{self._log_name}] Reply sent to {target}, not the Echo")
+        # The Echo plays nothing, so the turn's end is the reply's length: HA's
+        # URL is fetched once here and its PCM counted and dropped.
+        total = 0
+        try:
+            async for chunk in em_tts_audio.stream(url):
+                if trace and trace.t_tts_fetched_ms < 0:
+                    trace.t_tts_fetched_ms = trace.elapsed_ms()
+                total += len(chunk)
+        except Exception as e:
+            log.warning(f"[{self._log_name}] Could not measure the redirected reply: {e}")
+        if trace:
+            trace.tts_bytes = total
+            trace.outcome = "redirected"
+        return True
+
     async def run_esphome_voice_turn(
         self,
         device,            # em_controller.Device — avoids circular import
@@ -1318,6 +1371,8 @@ class EchoMuseSatellite(SatelliteServerProtocol):
         self._tts_streamed_early    = False
         self._tts_abort.clear()
         self._stream_reply          = bool(getattr(device, "stream_reply", False))
+        self._reply_target          = em_reply_sink.target_for(device) or ""
+        self._reply_text            = ""
         self._intent_ended          = False
         self._stt_ended             = False
         # Derived from the trace's own trigger label rather than plumbed
@@ -1466,6 +1521,12 @@ class EchoMuseSatellite(SatelliteServerProtocol):
                 log.info(f"[{self._log_name}] Turn {why} while waiting for TTS")
                 if trace: trace.outcome = why
                 return
+
+            if self._tts_audio_url and self._reply_target:
+                if await self._redirect_reply(self._tts_audio_url, trace):
+                    return
+                # Nothing has played: fall through to the Echo, which is the
+                # only place a reply may never be lost.
 
             if self._tts_audio_url:
                 # HA deliberately keeps a streaming TTS response open while
