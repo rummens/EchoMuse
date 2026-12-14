@@ -47,7 +47,7 @@ def test_barge_in_on_the_echo_still_reaches_the_decision():
 def test_the_watcher_is_skipped_when_a_target_is_set():
     import _sources
     body = _sources.code_only(_sources.def_source("run_voice_locked"))
-    assert "not em_reply_sink.target_for(device)" in body
+    assert "not device.turn_reply_target" in body
 
 
 def test_remaining_time_is_start_up_plus_length_less_what_passed():

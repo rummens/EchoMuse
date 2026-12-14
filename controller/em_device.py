@@ -220,6 +220,9 @@ class Device:
         # is silent, so its AEC cannot cancel what its mics hear and a barge
         # cannot be told from the reply (#250). Set and cleared by em_esphome.
         self.reply_redirected: bool = False
+        # replyTarget as read at this turn's start; the barge watcher gate and the
+        # redirect must agree even if the setting changes mid-turn.
+        self.turn_reply_target: str = ""
         # Why the last redirect fell back to the Echo ("" = it did not), for
         # the device card; cleared by the next redirect that works.
         self.reply_redirect_failed: str = ""

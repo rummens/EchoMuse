@@ -164,7 +164,8 @@ To choose the speaker yourself, enter `event` instead. The controller then
 sends no audio and only fires the `esphome.echomuse_reply` event, which also
 fires for a reply sent to a speaker. The event carries `device_id` (Home
 Assistant's id for the Dot), `device` (its name), `url`, `text` and `target`.
-This automation plays the reply on a speaker chosen by the time of day:
+The condition below keeps this automation to `event` mode. It plays the reply on a speaker chosen by the
+time of day:
 
 ```yaml
 automation:
@@ -172,6 +173,9 @@ automation:
     triggers:
       - trigger: event
         event_type: esphome.echomuse_reply
+    conditions:
+      - condition: template
+        value_template: "{{ trigger.event.data.target == 'event' }}"
     actions:
       - action: media_player.play_media
         target:

@@ -25,7 +25,6 @@ import asyncio
 import re
 from typing import Optional
 
-from esphome.vendor import api_pb2
 
 # How long HA has to confirm the action before the reply plays on the Echo
 # instead. Nothing has played by then, so this is added delay, not a gap.
@@ -66,13 +65,14 @@ def target_for(device) -> Optional[str]:
     return value
 
 
-def action_request(entity_id: str, url: str, call_id: int) -> api_pb2.HomeassistantActionRequest:
+def action_request(entity_id: str, url: str, call_id: int):
     """`media_player.play_media` for HA's TTS `url`.
 
     `data` values are strings on the wire, but `announce` must reach the
     service as a bool, so it goes through `data_template`. `call_id` 0 means
     "no response wanted", so a caller that wants the ack passes 1 or more.
     """
+    from esphome.vendor import api_pb2  # lazy: em_config_types imports this module
     if call_id < 1:
         raise ValueError("call_id must be at least 1 to receive a response")
     return api_pb2.HomeassistantActionRequest(
@@ -90,10 +90,11 @@ def action_request(entity_id: str, url: str, call_id: int) -> api_pb2.Homeassist
 
 
 def event_request(device_label: str, url: str, text: str,
-                  target: str) -> api_pb2.HomeassistantActionRequest:
+                  target: str):
     """The `esphome.echomuse_reply` event, so an automation can route a reply
     itself (a Sonos group, a speaker chosen by the time of day). Fire and
     forget: an event has no response."""
+    from esphome.vendor import api_pb2
     return api_pb2.HomeassistantActionRequest(
         service=EVENT_NAME,
         is_event=True,
@@ -118,6 +119,7 @@ class CallTracker:
     def __init__(self) -> None:
         self._next = 1
         self._pending: dict[int, asyncio.Future] = {}
+        self._abandoned: set[int] = set()  # timed out; an answer now is late
 
     def new_call(self) -> tuple[int, asyncio.Future]:
         call_id = self._next
@@ -135,7 +137,16 @@ class CallTracker:
         return True
 
     def forget(self, call_id: int) -> None:
-        self._pending.pop(call_id, None)
+        """Stop waiting (timed out or cancelled); a later answer is `late`."""
+        if self._pending.pop(call_id, None) is not None:
+            self._abandoned.add(call_id)
+
+    def late(self, call_id: int) -> bool:
+        """True once for an id that was forgotten before its answer came."""
+        if call_id in self._abandoned:
+            self._abandoned.discard(call_id)
+            return True
+        return False
 
     def fail_all(self) -> None:
         """The link went away: nobody will answer."""

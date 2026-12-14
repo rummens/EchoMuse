@@ -316,7 +316,8 @@ class EchoMuseSatellite(SatelliteServerProtocol):
 
         # Set on the base class so connection_lost dispatches back to
         # DeviceESPhomeServer for claimant cleanup.
-        self._disconnected_hook = on_disconnected_cb
+        self._link_lost_cb = on_disconnected_cb
+        self._disconnected_hook = self._link_lost
 
         # Voice turn state — guarded by the device's voice_lock in the
         # controller; only one turn active at a time.
@@ -772,7 +773,13 @@ class EchoMuseSatellite(SatelliteServerProtocol):
             # HA's answer to an action we sent (em_reply_sink): the reply
             # redirect waits on it. An id nobody waits for is ignored.
             if not self._reply_calls.resolve(msg.call_id, msg.success, msg.error_message):
-                log.debug(f"[{self._log_name}] ActionResponse for unknown call {msg.call_id}")
+                if msg.success and self._reply_calls.late(msg.call_id):
+                    # We gave up and played the reply on the Echo; HA played it too.
+                    log.warning(f"[{self._log_name}] Home Assistant confirmed the reply "
+                                f"after {em_reply_sink.REDIRECT_ACK_TIMEOUT_S:g}s: it played "
+                                f"on both the Echo and the speaker")
+                else:
+                    log.debug(f"[{self._log_name}] ActionResponse for unknown call {msg.call_id}")
             yield _HANDLED
             return
 
@@ -1289,6 +1296,11 @@ class EchoMuseSatellite(SatelliteServerProtocol):
 
     # ── Voice turn (outbound) ────────────────────────────────────────────
 
+    def _link_lost(self, sat) -> None:
+        self._reply_calls.fail_all()      # a waiting redirect falls back at once
+        if self._link_lost_cb:
+            self._link_lost_cb(sat)
+
     async def _redirect_reply(self, url: str, trace, device) -> bool:
         """Play this turn's reply on another HA speaker, never on the Echo.
 
@@ -1305,11 +1317,22 @@ class EchoMuseSatellite(SatelliteServerProtocol):
         target = self._reply_target
         loop = asyncio.get_running_loop()
         sent_at = loop.time()
+        cancelled = lambda: self._turn_cancelled or device.cancel_event.is_set()
         if target != em_reply_sink.EVENT:
             call_id, fut = self._reply_calls.new_call()
             self._send_one(em_reply_sink.action_request(target, url, call_id))
-            if not await em_reply_sink.wait_for_ack(fut, em_reply_sink.REDIRECT_ACK_TIMEOUT_S):
+            try:
+                acked = await em_reply_sink.wait_for_ack(fut, em_reply_sink.REDIRECT_ACK_TIMEOUT_S)
+            except BaseException:
                 self._reply_calls.forget(call_id)
+                raise
+            if not acked:
+                self._reply_calls.forget(call_id)
+                if cancelled():
+                    # Stopped while waiting: nothing has played, and nothing should.
+                    if trace:
+                        trace.outcome = self._turn_end_reason or "cancelled"
+                    return True
                 log.warning(
                     f"[{self._log_name}] Reply not redirected to {target}: Home "
                     f"Assistant did not confirm the action. Is 'Allow the device to "
@@ -1322,23 +1345,33 @@ class EchoMuseSatellite(SatelliteServerProtocol):
         self._send_one(em_reply_sink.event_request(
             self.label, url, self._reply_text, target))
         log.info(f"[{self._log_name}] Reply sent to {target}, not the Echo")
-        cancelled = lambda: self._turn_cancelled or device.cancel_event.is_set()
-        device.reply_redirected = True
-        await device._set_speaking(True)
         try:
+            device.reply_redirected = True
+            # Barge-in is off and the Echo is silent: its mic need not stream
+            # through the reply (the continuation branch restarts it).
+            await device.mic_stop()
+            await device._set_speaking(True)
             await self._show_redirected(device, 0.0)
             # HA's URL is fetched once here and its PCM counted and dropped.
             total = 0
             try:
-                async for chunk in em_tts_audio.stream(url):
-                    if trace and trace.t_tts_fetched_ms < 0:
-                        trace.t_tts_fetched_ms = trace.elapsed_ms()
-                    total += len(chunk)
-                    if cancelled():
-                        break
+                chunks = em_earlytts.abortable_stream(em_tts_audio.stream(url), device.cancel_event)
+                async with contextlib.aclosing(chunks):
+                    async for chunk in chunks:
+                        if trace and trace.t_tts_fetched_ms < 0:
+                            trace.t_tts_fetched_ms = trace.elapsed_ms()
+                        total += len(chunk)
+                        if cancelled():
+                            break
             except Exception as e:
                 log.warning(f"[{self._log_name}] Could not measure the redirected reply: {e}")
-            duration = total / (em_wire.SPEAKER_RATE * 2)
+            if total:
+                duration = total / (em_wire.SPEAKER_RATE * 2)
+            else:
+                # Nothing measured: guess from the words (~15 chars a second) so the
+                # follow-up mic does not open over a reply that is still playing.
+                duration = max(2.0, len(self._reply_text) / 15.0)
+                log.warning(f"[{self._log_name}] Redirected reply length unknown; assuming {duration:.1f}s")
             if trace:
                 trace.tts_bytes = total
             wait = em_reply_sink.remaining_s(sent_at, duration, loop.time())
@@ -1409,6 +1442,7 @@ class EchoMuseSatellite(SatelliteServerProtocol):
         self._tts_abort.clear()
         self._stream_reply          = bool(getattr(device, "stream_reply", False))
         self._reply_target          = em_reply_sink.target_for(device) or ""
+        device.turn_reply_target    = self._reply_target
         self._reply_text            = ""
         self._intent_ended          = False
         self._stt_ended             = False

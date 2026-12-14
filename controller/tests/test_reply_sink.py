@@ -102,3 +102,14 @@ def test_wait_for_ack_is_true_only_for_success_in_time():
         _, f = t.new_call()
         assert await rs.wait_for_ack(f, 0.05) is False     # no answer at all
     asyncio.run(go())
+
+
+def test_an_answer_that_comes_after_the_wait_is_late_exactly_once():
+    async def go():
+        t = rs.CallTracker()
+        i, _ = t.new_call()
+        t.forget(i)
+        assert t.resolve(i, True) is False
+        assert t.late(i) is True and t.late(i) is False
+        assert t.late(99) is False                       # never issued
+    asyncio.run(go())

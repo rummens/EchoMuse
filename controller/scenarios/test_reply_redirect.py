@@ -100,3 +100,53 @@ def test_the_turn_lasts_as_long_as_the_reply_plays_elsewhere(scenario):
             assert took >= 2.0, f"turn ended {took:.2f}s after the action, before a 2.0s reply could finish"
             assert echo.voice_eos == 0
     scenario(body)
+
+
+def test_a_failed_action_falls_back_to_the_echo(scenario):
+    async def body(ctl):
+        _set_target(ctl, TARGET)
+        async with room(ctl) as (echo, ha, tts):
+            calls = []
+            ha.client.subscribe_service_calls(calls.append)
+            _, url = _reply(tts)
+            ha.pipeline = lambda h: h.answer("what time is it", "It is noon.", url)
+            await echo.wake(SPEECH)
+            await wait_for(lambda: any(not c.is_event for c in calls), 15, "the action")
+            _ack(ha, success=False)
+            await wait_for(lambda: echo.voice_eos >= 1, 20, "the reply on the Echo")
+    scenario(body)
+
+
+def test_an_answer_after_the_fallback_is_reported_as_played_twice(scenario):
+    import asyncio
+
+    async def body(ctl):
+        _set_target(ctl, TARGET)
+        async with room(ctl) as (echo, ha, tts):
+            calls = []
+            ha.client.subscribe_service_calls(calls.append)
+            _, url = _reply(tts)
+            ha.pipeline = lambda h: h.answer("what time is it", "It is noon.", url)
+            await echo.wake(SPEECH)
+            await wait_for(lambda: any(not c.is_event for c in calls), 15, "the action")
+            await asyncio.sleep(2.6)       # past the 2 s wait: the Echo takes over
+            _ack(ha)
+            await wait_for(lambda: "on both the Echo and the speaker" in ctl.log(), 10, "the warning")
+    scenario(body)
+
+
+def test_event_mode_sends_no_audio_action_and_the_echo_stays_silent(scenario):
+    async def body(ctl):
+        _set_target(ctl, "event")
+        async with room(ctl) as (echo, ha, tts):
+            calls = []
+            ha.client.subscribe_service_calls(calls.append)
+            _, url = _reply(tts)
+            ha.pipeline = lambda h: h.answer("what time is it", "It is noon.", url)
+            await echo.wake(SPEECH)
+            await wait_for(lambda: ctl.turns(echo.device_id) and
+                           ctl.turns(echo.device_id)[0]["outcome"] == "redirected", 20, "the turn to end")
+            assert [c.service for c in calls] == ["esphome.echomuse_reply"]
+            assert dict(calls[0].data)["target"] == "event"
+            assert echo.voice_eos == 0
+    scenario(body)
