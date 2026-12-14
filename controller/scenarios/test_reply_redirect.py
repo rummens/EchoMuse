@@ -21,6 +21,12 @@ def _set_target(ctl, value, volume=0, care=False):
                             "replySpeakerCare": care}))
 
 
+def _knows(ha, state="idle"):
+    """HA as it answers 'what state is this speaker in': the speaker exists."""
+    ha.client.subscribe_home_assistant_states(
+        lambda e, a: None, lambda e, a: ha.client.send_home_assistant_state(e, a, state))
+
+
 def _ack(ha, call_id=1, success=True):
     ha.client._connection._frame_helper.write_packets(
         [(130, bytes([0x08, call_id, 0x10, 1 if success else 0]))], False)
@@ -30,6 +36,7 @@ def test_reply_plays_on_the_other_speaker_not_the_echo(scenario):
     async def body(ctl):
         _set_target(ctl, TARGET)
         async with room(ctl) as (echo, ha, tts):
+            _knows(ha)
             calls = []
             ha.client.subscribe_service_calls(calls.append)
             _, url = _reply(tts)
@@ -56,6 +63,7 @@ def test_unconfirmed_action_falls_back_to_the_echo(scenario):
     async def body(ctl):
         _set_target(ctl, TARGET)
         async with room(ctl) as (echo, ha, tts):
+            _knows(ha)
             _, url = _reply(tts)
             ha.pipeline = lambda h: h.answer("what time is it", "It is noon.", url)
             await echo.wake(SPEECH)        # HA never answers the action
@@ -87,6 +95,7 @@ def test_the_turn_lasts_as_long_as_the_reply_plays_elsewhere(scenario):
     async def body(ctl):
         _set_target(ctl, TARGET)
         async with room(ctl) as (echo, ha, tts):
+            _knows(ha)
             calls = []
             ha.client.subscribe_service_calls(calls.append)
             _, url = _reply(tts, seconds=2.0)
@@ -107,6 +116,7 @@ def test_a_failed_action_falls_back_to_the_echo(scenario):
     async def body(ctl):
         _set_target(ctl, TARGET)
         async with room(ctl) as (echo, ha, tts):
+            _knows(ha)
             calls = []
             ha.client.subscribe_service_calls(calls.append)
             _, url = _reply(tts)
@@ -124,6 +134,7 @@ def test_an_answer_after_the_fallback_is_reported_as_played_twice(scenario):
     async def body(ctl):
         _set_target(ctl, TARGET)
         async with room(ctl) as (echo, ha, tts):
+            _knows(ha)
             calls = []
             ha.client.subscribe_service_calls(calls.append)
             _, url = _reply(tts)
@@ -351,4 +362,19 @@ def test_an_announcement_nobody_confirms_plays_on_the_echo(scenario):
             await ha.client.send_voice_assistant_announcement_await_response(
                 url, 30, text="Dinner is ready")        # HA never answers the action
             assert "Announcement not redirected" in ctl.log()
+    scenario(body)
+
+
+def test_a_speaker_home_assistant_does_not_know_plays_the_reply_on_the_echo(scenario):
+    async def body(ctl):
+        _set_target(ctl, "media_player.not_a_speaker")
+        async with room(ctl) as (echo, ha, tts):
+            calls = []
+            ha.client.subscribe_service_calls(calls.append)    # confirms nothing, answers no state
+            _, url = _reply(tts)
+            ha.pipeline = lambda h: h.answer("what time is it", "It is noon.", url)
+            await echo.wake(SPEECH)
+            await wait_for(lambda: echo.voice_eos >= 1, 20, "the reply on the Echo")
+            assert not any(c.service == "media_player.play_media" for c in calls)
+            assert "is not available in Home Assistant" in ctl.log()
     scenario(body)

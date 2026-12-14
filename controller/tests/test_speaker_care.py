@@ -190,3 +190,14 @@ def test_recover_leaves_a_conversation_in_progress_alone():
         await care.recover()
     asyncio.run(go())
     assert sent == []
+
+
+def test_a_speaker_home_assistant_does_not_know_is_not_reachable():
+    import asyncio, em_reply_sink as rs, em_speaker_care as sc
+
+    async def go(answer):
+        care = sc.SpeakerCare(lambda m: None, rs.CallTracker(), lambda: "t")
+        care.ask_state = lambda target, attribute="": asyncio.sleep(0, result=answer)
+        return await care.reachable("media_player.k")
+    assert asyncio.run(go("idle")) and asyncio.run(go("playing")) and asyncio.run(go("paused"))
+    assert not asyncio.run(go("")) and not asyncio.run(go("unavailable")) and not asyncio.run(go("unknown"))

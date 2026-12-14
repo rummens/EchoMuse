@@ -1351,11 +1351,12 @@ class EchoMuseSatellite(SatelliteServerProtocol):
 
         care = bool(device.reply_speaker_care)
         try:
-            played = await self._speaker.play_announcement(
-                target, media_id, text,
-                volume_pct=int(device.reply_volume or 0) if care else 0, measure=measure)
+            played = (await self._speaker.reachable(target)
+                      and await self._speaker.play_announcement(
+                          target, media_id, text,
+                          volume_pct=int(device.reply_volume or 0) if care else 0, measure=measure))
         finally:
-            if care and not start_conversation:
+            if not start_conversation:
                 self._speaker.end_conversation()
         if played:
             device.reply_redirect_failed = ""
@@ -1384,6 +1385,11 @@ class EchoMuseSatellite(SatelliteServerProtocol):
         sent_at = loop.time()
         cancelled = lambda: self._turn_cancelled or device.cancel_event.is_set()
         if target != em_reply_sink.EVENT:
+            if not await self._speaker.reachable(target):
+                log.warning(f"[{self._log_name}] {target} is not available in Home Assistant; "
+                            f"playing the reply on the Echo instead")
+                device.reply_redirect_failed = f"{target} is not available in Home Assistant"
+                return False
             if self._speaker_care:
                 await self._speaker.prepare(target, volume_pct=self._reply_volume)
             call_id, fut = self._reply_calls.new_call()
@@ -1513,6 +1519,8 @@ class EchoMuseSatellite(SatelliteServerProtocol):
         self._listen_after_question = bool(getattr(device, "listen_after_question", False))
         self._speaker_care          = bool(getattr(device, "reply_speaker_care", False)) \
             and self._reply_target not in ("", em_reply_sink.EVENT)
+        if self._reply_target not in ("", em_reply_sink.EVENT):
+            self._speaker.watch(self._reply_target)              # is it there? asked while we listen
         if self._speaker_care:
             self._speaker.begin_listening(self._reply_target)    # music off while it listens
         device.turn_reply_target    = self._reply_target
@@ -3226,6 +3234,8 @@ async def ring_on_speaker(device, url: str) -> bool:
             or not getattr(device, "reply_speaker_care", False)):
         return False
     sat._speaker.begin_listening(target)      # music stays off for the whole ring
+    if not await sat._speaker.reachable(target):
+        return False
     await sat._speaker.prepare(target, volume_pct=int(getattr(device, "reply_volume", 0) or 0))
     return await sat._speaker.announce(target, url)
 

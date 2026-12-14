@@ -42,6 +42,7 @@ class SpeakerCare:
         self._watchdog: asyncio.TimerHandle | None = None
         self._restore_task: asyncio.Task | None = None
         self._pause_task: asyncio.Task | None = None
+        self._state_task: asyncio.Task | None = None   # this turn's question to HA
 
     # -- HA's answers --
     def on_state(self, entity_id: str, attribute: str, state: str) -> None:
@@ -62,6 +63,22 @@ class SpeakerCare:
             return ""
         finally:
             self._waiters.pop(key, None)
+
+    def watch(self, target: str) -> None:
+        """Ask HA about `target` now (a new turn), so the answer is there by the
+        time the reply is ready."""
+        self._state_task = em_tasks.spawn(self.ask_state(target))
+
+    async def state(self, target: str) -> str:
+        if self._state_task is None:
+            self.watch(target)
+        return await asyncio.shield(self._state_task)
+
+    async def reachable(self, target: str) -> bool:
+        """False when HA does not know the speaker or reports it unavailable.
+        HA accepts play_media for such an entity and plays nothing, so the
+        reply would be lost; asked of HA's state, not of the action's answer."""
+        return await self.state(target) not in ("", "unavailable", "unknown")
 
     async def _call(self, request_for) -> bool:
         call_id, ack = self._calls.new_call()
@@ -89,7 +106,7 @@ class SpeakerCare:
             await self._set_volume(target, min(100, volume_pct) / 100.0)
 
     async def _pause(self, target: str) -> None:
-        if await self.ask_state(target) != "playing":
+        if await self.state(target) != "playing":
             return
         if await self._call(lambda i: rs.media_request("media_pause", target, i)):
             self.target, self.paused = target, True
@@ -142,6 +159,7 @@ class SpeakerCare:
     def end_conversation(self) -> None:
         """Put the speaker back (volume first, then the music). Called at the end
         of every turn that does not ask for a follow-up."""
+        self._state_task = None
         pending = self._pause_task and not self._pause_task.done()
         if (self.paused or pending or self.old_volume is not None) and not self._restore_task:
             self._restore_task = em_tasks.spawn(self.restore(rs.RESTORE_GRACE_S))

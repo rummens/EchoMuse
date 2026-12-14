@@ -10413,8 +10413,9 @@ function DeviceConfigForm({ config, onChange, disabled, sections, onScopeChange,
               )}
               {replyRedirectFailed && (
                 <div className="em-label" style={{ marginTop: 'var(--space-3)', color: 'var(--warn)' }}>
-                  The last reply played on this Echo instead: {replyRedirectFailed}. Check that "Allow the
-                  device to perform Home Assistant actions" is ticked for it in Home Assistant.
+                  The last reply played on this Echo instead: {replyRedirectFailed}.
+                  {replyRedirectFailed.includes('did not confirm')
+                    && ' Check that "Allow the device to perform Home Assistant actions" is ticked for it in Home Assistant.'}
                 </div>
               )}
             </div>
