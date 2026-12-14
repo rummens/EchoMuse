@@ -1,19 +1,19 @@
 {
  "files": {
-  "em_db.py": 3603,
-  "em_esphome.py": 3379
+  "em_db.py": 3607,
+  "em_esphome.py": 3386
  },
  "functions": {
   "em_barge_watcher.barge_watcher": 293,
-  "em_controller.handle_control": 594,
+  "em_controller.handle_control": 595,
   "em_db.record_device_stats": 206,
-  "em_device.Device.__init__": 414,
+  "em_device.Device.__init__": 415,
   "em_device_view.merge_device": 185,
-  "em_esphome.EchoMuseSatellite.__init__": 155,
-  "em_esphome.EchoMuseSatellite._handle_voice_event": 226,
+  "em_esphome.EchoMuseSatellite.__init__": 156,
+  "em_esphome.EchoMuseSatellite._handle_voice_event": 230,
   "em_esphome.EchoMuseSatellite._stream_mic_audio": 398,
   "em_esphome.EchoMuseSatellite.handle_message": 384,
-  "em_esphome.EchoMuseSatellite.run_esphome_voice_turn": 397,
+  "em_esphome.EchoMuseSatellite.run_esphome_voice_turn": 398,
   "em_ota._run_update_locked": 229,
   "em_planes.handle_data": 197,
   "em_playback.run_post_turn_playback": 173,

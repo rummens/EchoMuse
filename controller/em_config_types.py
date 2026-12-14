@@ -90,6 +90,7 @@ KINDS: dict[str, str] = {
     "replyVolume": INT,
     "replySpeakerCare": BOOL,
     "timerSound": STR,
+    "listenAfterQuestion": BOOL,
     "timerSoundUrl": STR,
     "owwSpeexNs": BOOL,
     "nsAsr": BOOL,

@@ -216,6 +216,7 @@ class Device:
         # "event" sends it to Home Assistant instead (em_reply_sink). Read per
         # turn by em_esphome. Config key: replyTarget.
         self.reply_target:  str   = ""
+        self.listen_after_question: bool = False   # listenAfterQuestion (em_followup)
         self.timer_sound: str = "default"      # timerSound / timerSoundUrl (em_sounds)
         self.timer_sound_url: str = ""
         self.reply_speaker_care: bool = False   # replySpeakerCare

@@ -9934,7 +9934,7 @@ const STAGE_MONO = "var(--font-mono)";
 // control sitting under a toggle that does not govern it would look fine and
 // be silently wrong.
 const CONFIG_SECTIONS = {
-  "playback": ["eqBands", "eqLoudness", "duckDb", "responseLevel", "limiterEnabled", "limiterThreshold", "limiterRelease", "bassGuardEnabled", "bassGuardDb", "streamReply", "volumeButtonSound", "replyTarget", "replyVolume", "replySpeakerCare", "timerSound", "timerSoundUrl"],
+  "playback": ["eqBands", "eqLoudness", "duckDb", "responseLevel", "limiterEnabled", "limiterThreshold", "limiterRelease", "bassGuardEnabled", "bassGuardDb", "streamReply", "volumeButtonSound", "replyTarget", "replyVolume", "replySpeakerCare", "timerSound", "timerSoundUrl", "listenAfterQuestion"],
   "wakeword": ["owwModel", "owwThreshold", "owwSpeexNs", "bargeInEnabled", "bargeInThreshold", "wakeArbitrationMs", "owwOnDevice", "wakeSound", "wakeSoundLevel", "wakeClipCapture", "wakeClipMinScore", "wakeClipKeep"],
   "microphones": ["adcMicpga", "adcDigitalGain", "micGainDb", "beamformingEnabled", "beamAngle", "wakeMic", "aecEnabled", "aecDelayMs", "aecTailMs", "aecRefSource", "nsAsr", "saveUtterances"],
   "ring": ["ledScene", "ledListenColor", "ledThinkColor", "remoteVolumeArc", "meterAttack", "meterDecay", "meterFloor", "meterGamma", "meterRef", "meterCurve"],
@@ -10373,6 +10373,11 @@ function DeviceConfigForm({ config, onChange, disabled, sections, onScopeChange,
                 value={config.streamReply ?? false} onChange={v => set('streamReply', v)}/>
             </div>
             <div style={{ marginTop: 'var(--space-4)', ...inputStyle }}>
+              <Toggle label="Listen when the reply asks a question"
+                sub="Home Assistant listens for an answer only if the reply ends with a question mark. On, the Echo also listens when the question comes earlier in the reply."
+                value={config.listenAfterQuestion ?? false} onChange={v => set('listenAfterQuestion', v)}/>
+            </div>
+            <div style={{ marginTop: 'var(--space-4)', ...inputStyle }}>
               <label className="em-field__label" htmlFor="replyTarget">Play replies on another speaker</label>
               <div className="em-field__help">
                 A Home Assistant media player, such as media_player.lounge_sonos, or "event" to only fire
@@ -10383,7 +10388,7 @@ function DeviceConfigForm({ config, onChange, disabled, sections, onScopeChange,
                 placeholder="media_player.lounge_sonos" spellCheck={false}
                 onChange={e => set('replyTarget', e.target.value.trim())}
                 className="em-inset em-input" style={{ width: '100%' }}/>
-              <div style={{ marginTop: 'var(--space-4)' }}>
+              <div style={{ marginTop: 'var(--space-6)' }}>
                 <Toggle label="Look after that speaker"
                   sub="pauses its music while this Echo listens, sets its volume for replies, and rings timers there instead of on the Echo"
                   value={config.replySpeakerCare ?? false} onChange={v => set('replySpeakerCare', v)}/>

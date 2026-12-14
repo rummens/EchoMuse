@@ -518,6 +518,7 @@ async def handle_control(ws: WebSocketServerProtocol, secure: bool = False):
         device.reply_target = config.get("replyTarget", "")
         device.reply_volume = int(config.get("replyVolume", 0) or 0)
         device.reply_speaker_care = bool(config.get("replySpeakerCare", False))
+        device.listen_after_question = bool(config.get("listenAfterQuestion", False))
         device.timer_sound = config.get("timerSound", "default")
         device.timer_sound_url = config.get("timerSoundUrl", "")
         device.barge_in_enabled = bool(config.get("bargeInEnabled", False))

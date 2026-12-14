@@ -88,6 +88,7 @@ import em_announce
 import em_recordings
 import em_runbarrier
 import em_earlytts
+import em_followup
 import em_reply_sink
 import em_speaker_care
 import em_scenes
@@ -357,6 +358,7 @@ class EchoMuseSatellite(SatelliteServerProtocol):
             self._send_one, self._reply_calls, lambda: self._log_name)
         self._reply_volume = 0
         self._speaker_care = False
+        self._listen_after_question = False
         self._conversation_id:  str = ""
         self._trace:            "em_turn_record.TurnTrace | None" = None
         # Set on VOICE_ASSISTANT_INTENT_END — the reliable "STT + intent
@@ -1012,6 +1014,10 @@ class EchoMuseSatellite(SatelliteServerProtocol):
             if data.get("continue_conversation") == "1":
                 self._continue_conversation = True
                 log.debug(f"[{self._log_name}] HA requested conversation continuation")
+            elif self._listen_after_question and em_followup.asks_question(data.get("speech", "")):
+                self._continue_conversation = True
+                log.info(f"[{self._log_name}] The reply asks a question; listening for the "
+                         f"answer (HA did not ask for it)")
 
         elif event_type == ET.VOICE_ASSISTANT_TTS_START:
             log.info(f"[{self._log_name}] TTS starting")
@@ -1458,6 +1464,7 @@ class EchoMuseSatellite(SatelliteServerProtocol):
         self._stream_reply          = bool(getattr(device, "stream_reply", False))
         self._reply_target          = em_reply_sink.target_for(device) or ""
         self._reply_volume          = int(getattr(device, "reply_volume", 0) or 0)
+        self._listen_after_question = bool(getattr(device, "listen_after_question", False))
         self._speaker_care          = bool(getattr(device, "reply_speaker_care", False)) \
             and self._reply_target not in ("", em_reply_sink.EVENT)
         if self._speaker_care:

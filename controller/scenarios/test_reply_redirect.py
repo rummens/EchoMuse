@@ -287,3 +287,41 @@ def test_a_finished_timer_rings_on_the_speaker_and_not_the_echo(scenario):
             await wait_for(lambda: any((m.get("anim") or {}).get("colors") == [[255, 170, 0]]
                                        for m in echo.sent("led_anim")), 10, "the amber ring")
     scenario(body)
+
+
+def _question_without_a_final_mark(url):
+    async def pipeline(h):
+        h.event("RUN_START"); h.event("STT_START")
+        await wait_for(lambda: len(h.audio) > 0, 5, "mic audio to reach HA")
+        h.event("STT_VAD_START"); await __import__("asyncio").sleep(0.6); h.event("STT_VAD_END")
+        h.event("STT_END", {"text": "play music"}); h.event("INTENT_START")
+        h.event("INTENT_END", {"conversation_id": "c1", "continue_conversation": "0",
+                               "speech": "What should I play? Name an artist or a song."})
+        h.event("TTS_START", {"text": "What should I play? Name an artist or a song."})
+        h.event("TTS_END", {"url": url}); h.event("RUN_END")
+    return pipeline
+
+
+def test_a_question_without_a_final_mark_is_listened_for_when_the_setting_is_on(scenario):
+    async def body(ctl):
+        ctl.execute("UPDATE system_config SET value = ? WHERE key = 'global_device_config'",
+                    json.dumps({"listenAfterQuestion": True}))
+        async with room(ctl) as (echo, ha, tts):
+            _, url = _reply(tts)
+            ha.pipeline = _question_without_a_final_mark(url)
+            await echo.wake(SPEECH)
+            await wait_for(lambda: "Continuing conversation" in ctl.log(), 20, "the follow-up")
+            assert "listening for the answer (HA did not ask for it)" in ctl.log()
+    scenario(body)
+
+
+def test_without_the_setting_the_echo_follows_home_assistant(scenario):
+    async def body(ctl):
+        async with room(ctl) as (echo, ha, tts):
+            _, url = _reply(tts)
+            ha.pipeline = _question_without_a_final_mark(url)
+            await echo.wake(SPEECH)
+            await wait_for(lambda: echo.voice_eos >= 1, 20, "the reply")
+            import asyncio; await asyncio.sleep(3)
+            assert "Continuing conversation" not in ctl.log()
+    scenario(body)

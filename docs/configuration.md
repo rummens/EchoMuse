@@ -129,6 +129,17 @@ With it on, the wait for a reply to begin — 30 seconds by default, and the
 add-on's **Reply wait** option if a tool-using agent needs longer (#805) — only
 has to be met by the first words.
 
+### Listen when the reply asks a question
+
+Home Assistant tells the Dot to listen for an answer only when a reply ends with
+a question mark. A reply such as "What should I play? Name an artist or a song."
+ends with a full stop, so the Dot stays quiet and you have to say the wake word
+again. **Listen when the reply asks a question** is off by default. Turned on,
+the Dot also listens when a question mark appears in the last 240 characters of
+the reply, and does nothing different for a reply with no question in it. If the
+reply was only a statement with a question mark in it, the Dot listens for five
+seconds, hears nobody and stops.
+
 ### Play replies on another speaker
 Off by default, so replies play on the Dot. To play them on another speaker in
 Home Assistant, such as a Sonos, enter that speaker's entity ID in

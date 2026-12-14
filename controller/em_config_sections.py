@@ -27,7 +27,7 @@ SECTIONS: dict[str, dict] = {
                  "limiterEnabled", "limiterThreshold", "limiterRelease",
                  "bassGuardEnabled", "bassGuardDb", "streamReply",
                  "volumeButtonSound", "replyTarget", "replyVolume", "replySpeakerCare",
-                 "timerSound", "timerSoundUrl"],
+                 "timerSound", "timerSoundUrl", "listenAfterQuestion"],
     },
     "wakeword": {
         "label": "Wake word",

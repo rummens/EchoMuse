@@ -220,6 +220,10 @@ DEFAULT_DEVICE_CONFIG = {
     # or "custom" with timerSoundUrl (an http(s) URL or a Home Assistant
     # media-source id). Controller-side only.
     "timerSound":       "default",
+    # listenAfterQuestion: HA asks the Echo to listen for an answer only when a
+    # reply ends in "?". On, the Echo also listens when a "?" appears in the
+    # last sentences (em_followup). Off by default. Controller-side only.
+    "listenAfterQuestion": False,
     "timerSoundUrl":    "",
     "owwModel":         "hey_jarvis_v0.1",
     # Multi-device wake SUPPRESSION window (ms), not a wait. The first
