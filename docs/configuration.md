@@ -155,11 +155,16 @@ internal URL or a certificate from a public authority.
 Barge-in does not work for a reply that plays elsewhere, because the Dot's echo
 cancelling only removes its own speaker's sound.
 
+Music playing on that speaker pauses for the reply and resumes afterwards, and
+it can already be playing again when the Dot listens for a follow-up question.
+Home Assistant does that, and EchoMuse does not pause the speaker while the Dot
+listens, so a follow-up near loud music may be missed.
+
 To choose the speaker yourself, enter `event` instead. The controller then
 sends no audio and only fires the `esphome.echomuse_reply` event, which also
-fires for a reply sent to a speaker. The event carries `device`, `url`, `text`
-and `target`. This automation plays the reply on a speaker chosen by the time of
-day:
+fires for a reply sent to a speaker. The event carries `device_id` (Home
+Assistant's id for the Dot), `device` (its name), `url`, `text` and `target`.
+This automation plays the reply on a speaker chosen by the time of day:
 
 ```yaml
 automation:
