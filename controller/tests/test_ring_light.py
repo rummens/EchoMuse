@@ -81,3 +81,37 @@ def test_entity_is_an_rgb_light():
     from esphome.vendor import api_pb2
     e = em_ring_light.entity(7)
     assert e.key == 7 and list(e.supported_color_modes) == [api_pb2.COLOR_MODE_RGB]
+
+
+def test_state_round_trips_and_a_bad_row_means_defaults():
+    from esphome.vendor import api_pb2
+    saved = []
+    a = em_ring_light.RingLight()
+    a.save = saved.append
+    a.command(api_pb2.LightCommandRequest(
+        key=7, has_state=True, state=True, has_rgb=True, red=1, green=0, blue=0,
+        has_brightness=True, brightness=0.5))
+    b = em_ring_light.RingLight()
+    b.load(saved[-1])
+    assert b.ambient_rgb() == a.ambient_rgb() == (128, 0, 0)
+    c = em_ring_light.RingLight()
+    c.load('{"on": true}')         # malformed
+    assert c.ambient_rgb() is None
+    c.load('not json')
+    assert c.ambient_rgb() is None and c.loaded
+    c.load(None)                    # never set
+    assert c.ambient_rgb() is None
+
+
+def test_db_config_row_round_trips(tmp_path):
+    import em_db
+    em_db.init(str(tmp_path / "t.db"))
+    assert em_db.get_config("ring_light:A") is None
+    saved = []
+    a = em_ring_light.RingLight()
+    a.save = lambda v: em_db.set_config("ring_light:A", v)
+    a.on = True
+    a.command(__import__("esphome.vendor.api_pb2", fromlist=["x"]).LightCommandRequest(key=7))
+    b = em_ring_light.RingLight()
+    b.load(em_db.get_config("ring_light:A"))
+    assert b.on is True

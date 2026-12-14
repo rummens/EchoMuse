@@ -100,6 +100,7 @@ import em_turn_record
 import em_turnclock
 import em_volume
 import em_wakeword
+import em_dbwriter
 import em_output_mute
 import em_ring_light
 
@@ -3098,11 +3099,17 @@ def get_mic_muted_and_wake_word(device_id: str) -> tuple[bool, bool]:
     return server.mic_muted, server.wake_word_enabled
 
 
-def restore_ambient(device_id: str) -> None:
-    """Repaint HA's ring light after the device (re)connects."""
+async def restore_ambient(device_id: str) -> None:
+    """Load HA's stored ring light once, then repaint it after a (re)connect."""
     server = _servers.get(device_id)
-    if server is not None:
-        server.light.apply()
+    if server is None:
+        return
+    light = server.light
+    if not light.loaded:
+        light.load(await asyncio.get_event_loop().run_in_executor(
+            None, db.get_config, f"ring_light:{device_id}"))
+        light.save = lambda v: em_dbwriter.submit(db.set_config, f"ring_light:{device_id}", v)
+    light.apply()
 
 
 def update_mic_muted(device_id: str, muted: bool) -> None:

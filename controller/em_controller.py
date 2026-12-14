@@ -745,7 +745,7 @@ async def handle_control(ws: WebSocketServerProtocol, secure: bool = False):
             wake_word_enabled=device.wake_word_enabled,
         )
         # A light HA set before this connection (or before a reconnect).
-        esphome.restore_ambient(device_id)
+        await esphome.restore_ambient(device_id)
         # #776: firmware that can honour the stored choice again (an upgrade)
         # may meet a Home Assistant still showing the temporary "on". Without
         # the capability the listen_state handler decides, once the Echo has
