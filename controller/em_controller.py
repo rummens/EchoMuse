@@ -678,6 +678,12 @@ async def handle_control(ws: WebSocketServerProtocol, secure: bool = False):
                 # would no-op against it.
                 await _d.mic_stop()
                 await _d.mic_start()
+        def _set_ambient(rgb, _d=_device_ref) -> None:
+            # HA's ring light. Painted now only if nothing else owns the ring;
+            # otherwise leds_off paints it when the turn or timer lets go.
+            _d.ambient_rgb = rgb
+            if not _d.voice_lock.locked() and not _d.timer_alarm_ringing:
+                em_tasks.spawn(em_leds.leds_off(_d))
         def _set_wake_word(on: bool, _d=_device_ref) -> None:
             # HA's wake word picker (#286). State is set before returning,
             # because HA reads the configuration back straight after writing
@@ -735,8 +741,11 @@ async def handle_control(ws: WebSocketServerProtocol, secure: bool = False):
             stop_alarm=_stop_alarm,
             start_conversation=_start_conversation,
             set_wake_word=_set_wake_word,
+            set_ambient=_set_ambient,
             wake_word_enabled=device.wake_word_enabled,
         )
+        # A light HA set before this connection (or before a reconnect).
+        esphome.restore_ambient(device_id)
         # #776: firmware that can honour the stored choice again (an upgrade)
         # may meet a Home Assistant still showing the temporary "on". Without
         # the capability the listen_state handler decides, once the Echo has

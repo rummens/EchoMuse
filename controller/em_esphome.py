@@ -101,6 +101,7 @@ import em_turnclock
 import em_volume
 import em_wakeword
 import em_output_mute
+import em_ring_light
 
 # ── VAD sentinels ──────────────────────────────────────────────────────────────
 # Queue items marking end-of-speech in mic_queue/voice_queue, in place of
@@ -178,6 +179,7 @@ AMBIENT_LUX_KEY  = 3   # TSL2540 ambient light, as an HA sensor
 MIC_MUTED_KEY    = 4   # the mic mute button, as a read-only binary sensor (#438)
 CPU_TEMP_KEY     = 5   # the CPU thermal zone (cpuTempC), as an HA sensor
 MAX_TEMP_KEY     = 6   # the hottest thermal zone now (maxTempC), as an HA sensor
+LIGHT_KEY        = 7   # the LED ring while idle, as an HA RGB light
 
 # Press types the event entity advertises. double/triple were parked because
 # detecting them means delaying the single press by the multi-tap window to
@@ -625,6 +627,10 @@ class EchoMuseSatellite(SatelliteServerProtocol):
                     name="Microphone Muted",
                     icon="mdi:microphone-off",
                 )
+            # The ring while idle. A turn, a timer or the mute ring takes it
+            # over and hands it back (em_leds.leds_off).
+            if self._device_has("leds"):
+                yield em_ring_light.entity(LIGHT_KEY)
             yield api_pb2.ListEntitiesDoneResponse()
             return
 
@@ -635,6 +641,17 @@ class EchoMuseSatellite(SatelliteServerProtocol):
             # Otherwise HA shows "unknown" until the button is next pressed.
             if self._mic_capable:
                 yield self._mic_muted_msg()
+            if self._device_has("leds"):
+                yield self._owning_server.light.state_msg(LIGHT_KEY)
+            return
+
+        if isinstance(msg, api_pb2.LightCommandRequest):
+            srv = self._owning_server
+            if srv is None or msg.key != LIGHT_KEY:
+                yield _HANDLED
+                return
+            srv.light.command(msg)
+            yield srv.light.state_msg(LIGHT_KEY)
             return
 
         if isinstance(msg, api_pb2.SubscribeVoiceAssistantRequest):
@@ -2213,6 +2230,8 @@ class DeviceESPhomeServer:
         # compared against to tell a press from the device's re-report.
         self.mic_muted: bool = False
         self.wake_word_enabled: bool = True
+        # HA's ring light; on the server so it outlives a reconnect.
+        self.light = em_ring_light.RingLight()
         # What HA last read of it, None until it asks (em_wakeword.ha_needs_refresh).
         self.wake_word_told: bool | None = None
         self.ha_select_stale = False  # em_wakeword.reread_stale_select
@@ -2830,6 +2849,7 @@ async def device_connected(
     stop_alarm=None,
     start_conversation=None,
     set_wake_word=None,
+    set_ambient=None,
     wake_word_enabled: bool = True,
 ) -> None:
     """
@@ -2861,6 +2881,8 @@ async def device_connected(
     set_wake_word: callable(on: bool) — applies HA's wake word picker (#286)
     synchronously.
 
+    set_ambient: callable(rgb | None) — paints HA's ring light when idle.
+
     wake_word_enabled: HA's stored picker choice, set before the port comes
     up so HA's first read is already correct.
     """
@@ -2883,6 +2905,7 @@ async def device_connected(
     server._stop_alarm = stop_alarm
     server._start_conversation = start_conversation
     server._set_wake_word = set_wake_word
+    server.light.paint = set_ambient
     server.wake_word_enabled = bool(wake_word_enabled)
     if server._server is not None:
         log.debug(f"[esphome.{device_id[-8:]}] device_connected: port {server.port} already listening")
@@ -2914,6 +2937,7 @@ async def device_disconnected(device_id: str) -> None:
     server._stop_alarm = None
     server._start_conversation = None
     server._set_wake_word = None
+    server.light.paint = None
     await server.stop()
     log.info(f"[esphome.{device_id[-8:]}] ESPHome port {server.port} down (device disconnected)")
 
@@ -3072,6 +3096,13 @@ def get_mic_muted_and_wake_word(device_id: str) -> tuple[bool, bool]:
     if server is None:
         return False, True
     return server.mic_muted, server.wake_word_enabled
+
+
+def restore_ambient(device_id: str) -> None:
+    """Repaint HA's ring light after the device (re)connects."""
+    server = _servers.get(device_id)
+    if server is not None:
+        server.light.apply()
 
 
 def update_mic_muted(device_id: str, muted: bool) -> None:

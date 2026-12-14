@@ -429,6 +429,10 @@ class Device:
         # Outcome of the most recently persisted turn, set by em_esphome and
         # consumed once by the turn loop's ring cleanup (see _leds_turn_end).
         self.last_turn_outcome: str | None = None
+        # HA's light entity: the colour the ring shows while idle, (r, g, b)
+        # 0-255, or None for dark. em_leds.leds_off paints it, so every "ring
+        # off" (turn end, timer, announcement) returns to it.
+        self.ambient_rgb: tuple[int, int, int] | None = None
 
         # ── Control-plane RTT ────────────────────────────────────────────
         # End-to-end latency is the one thing the RF layer cannot tell us on

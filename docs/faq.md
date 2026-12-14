@@ -518,6 +518,11 @@ because only the button can unmute it. Check it before
 `assist_satellite.ask_question`: a muted device captures nothing, and HA waits
 for an answer with no timeout.
 
+**Ring Light** (`light`) is the LED ring while the Echo is idle, with colour
+and brightness. A voice turn, a timer or the mute ring takes the ring over and
+hands it back afterwards. The setting is forgotten when the controller
+restarts.
+
 The two are independent: the button never changes the wake word setting. The
 media player's **mute** is different again. It silences the speaker only.
 

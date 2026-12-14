@@ -23,10 +23,14 @@ def _make_leds(r, g, b):
 
 
 async def leds_off(device: em_device.Device):
+    """The idle ring: dark, or HA's light colour (no TTL: a person turned it on)."""
+    rgb = device.ambient_rgb
     if device.led_anim_capable:
-        await device.send_led_anim({"pattern": "off"})
+        await device.send_led_anim(
+            {"pattern": "solid", "colors": [list(rgb)], "ttlSec": 0}
+            if rgb else {"pattern": "off"})
     else:
-        await device.set_leds(_make_leds(0, 0, 0))
+        await device.set_leds(_make_leds(*(rgb or (0, 0, 0))))
 
 
 # Turn outcomes that get a distinguishing ring cue at turn end. Everything
